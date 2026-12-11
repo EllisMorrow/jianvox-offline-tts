@@ -96,7 +96,7 @@ class MP3Export:
         try:
             self.writer = sf.SoundFile(self.io, mode="w", samplerate=24000, channels=1,
                                         format="MP3", subtype="MPEG_LAYER_III",
-                                        bitrate_mode="CONSTANT", compression_level=.5)
+                                        bitrate_mode="VARIABLE", compression_level=.7)
             self.io.check()
         except Exception as exc:
             try:

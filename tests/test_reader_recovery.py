@@ -49,7 +49,7 @@ class FakeModel:
             while active is None or active():
                 time.sleep(.005)
             return
-        if text.lstrip().startswith("后章故障"):
+        if text.strip() and all(char in "后章故障。" for char in text.strip()):
             raise ModelFailure("generation_limit")
         if active is None or active():
             yield np.ones(2400, dtype=np.float32) * .1, 24000, {}
@@ -336,6 +336,42 @@ class ReaderRecoveryTests(unittest.TestCase):
         self.assertEqual(output.ensure_calls, 1)
         self.idle(reader)
         self.assertIsNone(reader.export_number)
+
+    def test_model_can_start_disabled_enable_and_release(self):
+        events = queue.Queue()
+        model = FakeModel()
+        reader = Reader(events, model_enabled=False, model_factory=lambda _: model,
+                        output_factory=lambda *_: FakeOutput())
+        self.addCleanup(self.close_reader, reader)
+        self.assertFalse(reader.ready)
+        self.assertEqual(model.starts, 0)
+        reader.set_model_enabled(True)
+        self.event(events, "ready")
+        deadline = time.monotonic() + 2
+        while reader.loading and time.monotonic() < deadline:
+            time.sleep(.005)
+        reader.set_model_enabled(False)
+        self.event(events, "model_disabled")
+        self.assertFalse(reader.ready)
+        self.assertFalse(model.available)
+        self.assertEqual(model.starts, 1)
+
+    def test_export_discards_partial_attempt_before_subdivision(self):
+        class RecoveringModel(FakeModel):
+            def stream(self, text, speaker, style, active=None):
+                self.texts.append(text)
+                yield np.ones(2400, dtype=np.float32) * .1, 24000, {}
+                if text == "第一句。第二句。":
+                    raise ModelFailure("audio_stalled")
+
+        reader, model, _, events = self.reader(model=RecoveringModel())
+        self.event(events, "ready")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "recovered.mp3"
+            number = reader.submit("第一句。第二句。", output=target)
+            self.event(events, "export_done", number=number)
+            self.assertEqual(model.texts, ["第一句。第二句。", "第一句。", "第二句。"])
+            self.assertAlmostEqual(sf.info(target).duration, .2, delta=.04)
 
     def test_reader_chapter_failure_keeps_completed_audio_and_no_partial_file(self):
         reader, _, _, events = self.reader()

@@ -1,5 +1,6 @@
 """View construction only. Task state and actions remain in reader_app.App."""
 import ctypes as C
+import webbrowser
 from ctypes import wintypes as W
 import customtkinter as ctk
 from tkinter import TclError
@@ -550,6 +551,14 @@ class ReaderUI:
         recovery = self.card(panel)
         recovery.grid(row=5, column=0, sticky="ew", pady=(10, 5))
         self.label(recovery, "恢复与诊断", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
+        app.model_switch = self.themed(ctk.CTkSwitch, recovery, text="启用语音模型",
+            command=app.change_model_enabled, fg_color=TRACK, progress_color=PRIMARY_FILL,
+            text_color=INK, font=self.font())
+        app.model_switch.pack(anchor="w", padx=18, pady=(0, 8))
+        if app.preferences.model_enabled:
+            app.model_switch.select()
+        self.label(recovery, "关闭后释放模型显存，下次启动沿用此设置。", 11,
+                   color=MUTED).pack(anchor="w", padx=18, pady=(0, 10))
         self.label(recovery, "声音异常时可重新加载模型；请先停止当前任务。\n默认播放设备切换后自动重新连接，无设备时仍可导出 MP3。",
                    11, color=MUTED, justify="left", wraplength=520).pack(anchor="w", padx=18, pady=(0, 10))
         self.label(recovery, textvariable=app.diagnostic_text, size=11, color=MUTED,
@@ -560,3 +569,13 @@ class ReaderUI:
         app.recovery_button.pack(side="left")
         app.diagnostic_button = self.button(actions, "复制诊断摘要", app.copy_diagnostics, width=125, height=34)
         app.diagnostic_button.pack(side="left", padx=(10, 0))
+
+        about = self.card(panel)
+        about.grid(row=6, column=0, sticky="ew", pady=(10, 5))
+        self.label(about, f"关于 · 聆笺 JianVox v{VERSION}", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
+        self.label(about, "Windows 离线朗读助手，支持快捷键选字朗读和 MP3 导出。",
+                   11, color=MUTED, wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
+        app.about_link = self.button(about, "GitHub 项目主页", lambda: webbrowser.open(
+            "https://github.com/EllisMorrow/jianvox-offline-tts"), width=155, height=34
+        )
+        app.about_link.pack(anchor="w", padx=18, pady=(0, 16))

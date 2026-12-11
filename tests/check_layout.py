@@ -118,8 +118,7 @@ try:
                             contains(app.palette_menu, app.ui.pages["设置"], "palette selection")
                             app.ui.settings_panel._parent_canvas.yview_moveto(1)
                             app.root.update()
-                            contains(app.recovery_button, app.ui.pages["设置"], "model recovery button")
-                            contains(app.diagnostic_button, app.ui.pages["设置"], "safe diagnostics button")
+                            contains(app.about_link, app.ui.pages["设置"], "GitHub project link")
                             cases += 1
         app.ui.show_page("朗读")
         app.root.update()

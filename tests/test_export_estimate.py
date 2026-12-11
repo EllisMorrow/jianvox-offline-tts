@@ -2,7 +2,7 @@ import math
 import unittest
 
 from export_estimate import (
-    Calibration, MAX_SAMPLE_CHARACTERS, analyze_text, estimate_export, select_sample,
+    Calibration, MAX_SAMPLE_CHARACTERS, analyze_text, estimate_export, select_sample, select_export_sample,
 )
 
 
@@ -27,6 +27,13 @@ class AnalysisTests(unittest.TestCase):
 
 
 class SampleTests(unittest.TestCase):
+    def test_long_export_samples_opening_middle_and_end(self):
+        parts = ("开头的中文。", "略过这一段。", "Middle section.", "略过另一段。", "结尾的中文。")
+        result = select_export_sample("".join(parts), parts)
+        self.assertEqual(result.parts, (parts[0], parts[2], parts[-1]))
+        self.assertEqual(result.analysis.segments, 3)
+
+
     def test_complete_sentences_and_short_input(self):
         sentence = "今天我们来到图书馆一起阅读有趣的故事。"
         sample = select_sample(sentence * 100)

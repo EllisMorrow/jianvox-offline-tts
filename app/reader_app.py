@@ -18,7 +18,7 @@ from privacy import clear_legacy_artifacts, quiet_runtime
 import startup
 from hotkeys import ACTION_NAMES, DEFAULT_HOTKEYS, validate_bindings
 from reader_core import Reader, VOICES, split_text
-from export_estimate import analyze_text, select_sample, Calibration, estimate_export
+from export_estimate import analyze_text, select_export_sample, Calibration, estimate_export
 from reader_ui import ReaderUI
 from ui_themes import get_palette, PALETTE_LABELS, PALETTE_CHOICES
 from runtime_errors import RuntimeIssue
@@ -83,7 +83,7 @@ class App:
         self.priority_hotkeys = tk.BooleanVar(value=self.preferences.priority_hotkeys)
         self.export_mode = tk.StringVar(value="分章 MP3" if self.preferences.chaptered_export else "单个 MP3")
         self.diagnostic_text = tk.StringVar(value="本次运行暂无错误记录；诊断仅在内存中保留。")
-        self.status = tk.StringVar(value="正在准备声音…" if not preview else "界面演示 · 未加载模型")
+        self.status = tk.StringVar(value="正在准备声音…" if not preview and self.preferences.model_enabled else "语音模型未开启")
         self.hint = tk.StringVar()
         self.voice = tk.StringVar(value=next(k for k, v in VOICES.items() if v == self.preferences.voice))
         self.speed = tk.DoubleVar(value=self.preferences.speed)
@@ -95,7 +95,7 @@ class App:
         if demo:
             self.text.insert("1.0", "让文字，自然地成为声音。\n\n选中一段文字，按下快捷键，即可开始离线朗读。\n\n你也可以将文章粘贴在这里，选择喜欢的声音，调整语速，然后导出为 MP3。所有示例内容仅用于展示界面。")
             self.update_counter()
-        self.reader = None if preview else Reader(self.events)
+        self.reader = None if preview else Reader(self.events, model_enabled=self.preferences.model_enabled)
         if self.reader:
             self.reader.audio.set_volume(self.preferences.volume)
         self.root.after(60, self.poll)
@@ -174,7 +174,8 @@ class App:
             self.show_error("请先停止当前导出或预估，再开始新的导出。")
             return
         if not self.reader or not self.reader.ready:
-            self.show_error("请等待声音准备完成。")
+            self.show_error("请等待声音准备完成。" if getattr(self.preferences, "model_enabled", True)
+                            else "请先在设置中开启语音模型。")
             return
         text = self.text.get("1.0", "end").strip()
         if not text:
@@ -214,7 +215,8 @@ class App:
 
     def estimate_export_time(self):
         if not self.reader or not self.reader.ready:
-            self.show_error("请等待声音准备完成。")
+            self.show_error("请等待声音准备完成。" if getattr(self.preferences, "model_enabled", True)
+                            else "请先在设置中开启语音模型。")
             return
         audio = getattr(self.reader, "audio", None)
         if (self.exporting or self.estimating or getattr(audio, "active", False)
@@ -241,7 +243,7 @@ class App:
                 filtered = filter_symbols(text, filter_enabled, ignored_symbols)
                 parts = split_text(filtered, max_chars=1_000_000)
                 analysis = analyze_text(filtered, parts=parts)
-                sample = select_sample(filtered, parts=parts)
+                sample = select_export_sample(filtered, parts)
                 self.events.put(("estimate_prepared", (token, analysis, sample, voice, style, speed)))
             except ValueError as exc:
                 self.events.put(("estimate_error", (token, str(exc))))
@@ -297,6 +299,22 @@ class App:
 
     def change_export_mode(self, _choice):
         self.save_playback()
+
+    def change_model_enabled(self):
+        enabled = bool(self.model_switch.get())
+        try:
+            if self.reader is not None:
+                self.reader.set_model_enabled(enabled)
+        except ValueError as exc:
+            if self.preferences.model_enabled:
+                self.model_switch.select()
+            else:
+                self.model_switch.deselect()
+            self.show_error(str(exc))
+            return
+        self.preferences.model_enabled = enabled
+        self.persist()
+        self.status.set("正在启动语音模型…" if enabled else "正在关闭语音模型…")
 
     def reload_model(self):
         if not self.reader:
@@ -573,6 +591,8 @@ class App:
                     self.status.set("已就绪，随时可以开始朗读。" if output is None or output.available else
                                     "声音已就绪，正在连接播放设备；MP3 导出可用。")
                     self.dot.configure(text_color=SUCCESS_COLOR)
+                elif kind == "model_disabled":
+                    self.status.set("语音模型已关闭，可在设置中开启。")
                 elif kind == "engine_loading":
                     self.status.set("正在准备本地声音，请稍候…")
                 elif kind == "audio_unavailable":
@@ -591,14 +611,15 @@ class App:
                     # An English article can open with a Chinese introduction.
                     # Cache by the language actually measured, not the whole article.
                     key = (voice, style, sample.analysis.language_category)
-                    calibration = self.calibrations.get(key)
+                    calibration = self.calibrations.get(key) if analysis.segments < 3 else None
                     if calibration is not None:
                         self.calibrations.move_to_end(key)
                         self.show_estimate(analysis, calibration, speed)
                     else:
                         try:
                             self.estimate_job = (analysis, sample.analysis, key, speed)
-                            self.estimate_id = self.reader.probe(sample.text, voice, style)
+                            options = {"parts": sample.parts} if len(sample.parts) > 1 else {}
+                            self.estimate_id = self.reader.probe(sample.text, voice, style, **options)
                             self.status.set("正在生成短样本估时，不播放、不保存… 可点击停止取消。")
                         except ValueError as exc:
                             self.finish_estimate()
@@ -642,6 +663,8 @@ class App:
                     self.export_progress.set(done / total)
                     self.export_summary = f"{done / total:.0%} · 预计剩余 {int(eta)//60} 分 {int(eta)%60} 秒"
                     self.status.set(f"正在导出 MP3 · {self.export_summary} · 可停止取消")
+                elif kind == "export_retry" and data == self.export_id:
+                    self.status.set("正在将异常片段拆短重试… 可点击停止取消。")
                 elif kind == "export_activity" and data[0] == self.export_id:
                     self.status.set(f"正在导出 MP3 · {self.export_summary} · 可停止取消")
                 elif kind == "chapter_saved" and data[0] == self.export_id:

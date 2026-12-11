@@ -192,7 +192,7 @@ class AudioBuffer:
 class Reader:
     PLAYBACK_RECOVERY_SECONDS = 15.0
 
-    def __init__(self, events, model_path=None, *, model_factory=None, output_factory=None):
+    def __init__(self, events, model_path=None, *, model_factory=None, output_factory=None, model_enabled=True):
         self.events = events
         self.lock = threading.Lock()
         self.condition = threading.Condition(self.lock)
@@ -206,7 +206,8 @@ class Reader:
         self.audio = AudioBuffer(events)
         self.output = None
         self.restart_pending = False
-        self.loading = True
+        self.model_enabled = model_enabled
+        self.loading = model_enabled
         self.audio_missing_since = None
         self.model_factory = model_factory or ModelClient
         self.output_factory = output_factory or (
@@ -226,7 +227,8 @@ class Reader:
                     or getattr(self, "probe_number", None) is not None):
                 raise ValueError("正在导出或估算音频，请等待完成或停止后再开始。")
             if not self.ready:
-                raise ValueError("声音仍在准备中，请等待窗口显示“已就绪”。")
+                raise ValueError("声音仍在准备中，请等待窗口显示“已就绪”。"
+                                 if getattr(self, "model_enabled", True) else "请先在设置中开启语音模型。")
             self.number += 1
             request = Request(self.number, parts, speaker, style, started or time.perf_counter(), speed,
                               Path(output) if output else None, plan=plan)
@@ -237,11 +239,12 @@ class Reader:
             self.condition.notify()
         return request.number
 
-    def probe(self, text, speaker="serena", style=DEFAULT_STYLE):
+    def probe(self, text, speaker="serena", style=DEFAULT_STYLE, *, parts=None):
         normalized = re.sub(r"[\t\r ]+", " ", text).strip()
         if not normalized:
             raise ValueError("没有可用于估算的文字。")
-        if len(normalized) > 320:
+        samples = list(parts) if parts is not None else [normalized]
+        if not 1 <= len(samples) <= 3 or any(not p.strip() or len(p) > 320 for p in samples):
             raise ValueError("估算文字最多 320 字。")
         with self.condition:
             if (not self.ready or getattr(self, "export_number", None) is not None
@@ -252,7 +255,7 @@ class Reader:
                 if self.audio.active:
                     raise ValueError("请在没有朗读或导出任务时进行估算。")
                 self.number += 1
-                request = Request(self.number, [normalized], speaker, style,
+                request = Request(self.number, samples, speaker, style,
                                   time.perf_counter(), output=None, probe=True)
                 self.probe_number = request.number
                 self.pending = request
@@ -291,8 +294,21 @@ class Reader:
             self.closed = True
             self.condition.notify()
 
+    def set_model_enabled(self, enabled):
+        with self.condition:
+            if (self.closed or self.loading or self.restart_pending
+                    or self.pending is not None or self.running_number is not None
+                    or self.export_number is not None or self.probe_number is not None or self.audio.active):
+                raise ValueError("请等声音准备完成，或停止当前任务后再切换模型。")
+            self.model_enabled = enabled
+            self.ready = False
+            self.restart_pending = True
+            self.condition.notify()
+
     def restart(self):
         with self.condition:
+            if not self.model_enabled:
+                raise ValueError("请先在设置中开启语音模型。")
             if self.closed:
                 raise ValueError("程序正在退出。")
             if self.loading:
@@ -360,6 +376,45 @@ class Reader:
             else:
                 self.events.put(("probe_cancelled", number))
 
+    def _export_waves(self, model, request, part, np, active, depth=0):
+        # Commit audio only after this segment succeeds. A failed attempt may
+        # already have produced speech, so streaming it to MP3 would duplicate it.
+        waves = []
+        iterator = model.stream(part, request.speaker, request.style, active=active)
+        failure = None
+        try:
+            for wave, rate, metadata in iterator:
+                if not active():
+                    return
+                check_generation_limit(metadata)
+                if rate != 24000:
+                    raise ModelFailure("sample_rate")
+                wave = np.asarray(wave, dtype=np.float32).reshape(-1)
+                if not np.isfinite(wave).all():
+                    raise ModelFailure("invalid_audio")
+                waves.append((wave, 24000, {"volume": self.audio.get_volume()}))
+        except ModelFailure as exc:
+            if exc.code not in {"audio_stalled", "generation_limit", "cache_limit"} or not active():
+                raise
+            failure = exc
+        finally:
+            iterator.close()
+        if failure is None:
+            yield from waves
+            return
+        waves.clear()
+        if depth >= 2 or len(part.strip()) < 2 or not model.available:
+            raise failure
+        self.events.put(("export_retry", request.number))
+        midpoint = len(part) // 2
+        cuts = [m.end() for m in re.finditer(r"[。！？；，!?;\n]|\s+", part)
+                if len(part)//4 <= m.end() <= 3*len(part)//4
+                and part[:m.end()].strip() and part[m.end():].strip()]
+        cut = min(cuts, key=lambda n: abs(n-midpoint), default=midpoint)
+        for piece in (part[:cut], part[cut:]):
+            if active() and piece.strip():
+                yield from self._export_waves(model, request, piece, np, active, depth+1)
+
     def _render_parts(self, model, request, parts, np, writer, completed, started):
         from tempo import Tempo
         active = lambda: self._active(request.number)
@@ -369,7 +424,8 @@ class Reader:
             if not active():
                 break
             tempo = Tempo(request.speed)
-            iterator = model.stream(part, request.speaker, request.style, active=active)
+            iterator = self._export_waves(model, request, part, np, active) if writer else model.stream(
+                part, request.speaker, request.style, active=active)
             try:
                 for wave, rate, metadata in iterator:
                     if not active():
@@ -383,7 +439,7 @@ class Reader:
                     wave = tempo.process(wave)
                     if len(wave):
                         if writer:
-                            writer.write(apply_volume(wave, self.audio.get_volume()))
+                            writer.write(apply_volume(wave, metadata["volume"]))
                             now = time.perf_counter()
                             if now - last_activity >= .5:
                                 self.events.put(("export_activity", (
@@ -421,7 +477,7 @@ class Reader:
             import numpy as np
             model = self.model_factory(self.model_path)
             self.output = self.output_factory(self.events, self.audio.callback)
-            load_requested = True
+            load_requested = self.model_enabled
             while True:
                 if load_requested:
                     self.ready = False
@@ -443,8 +499,16 @@ class Reader:
                         break
                     if self.restart_pending:
                         self.restart_pending = False
-                        model.close()
-                        load_requested = True
+                        self.loading = self.model_enabled
+                        try:
+                            model.close()
+                        except ModelFailure as exc:
+                            self.loading = False
+                            self.events.put(("issue", describe_error(exc)))
+                            continue
+                        if not self.model_enabled:
+                            self.events.put(("model_disabled", None))
+                        load_requested = self.model_enabled
                         continue
                     if woke:
                         request = self.pending
@@ -493,6 +557,8 @@ class Reader:
                 except Exception as exc:
                     if self.stop(expected_number=request.number):
                         issue = describe_error(exc, exporting=bool(request.output))
+                        if request.output and issue.code == "audio_stalled":
+                            issue = RuntimeIssue(issue.code, "模型在当前片段持续输出空白，拆短重试后仍无法完整生成。导出已停止，请缩短出错位置附近的文字后重试。")
                         if saved_chapters and request.plan.chaptered:
                             issue = RuntimeIssue(issue.code, issue.message + f" 已完成的 {saved_chapters} 个分章文件已保留。")
                         self.events.put(("issue", issue))
@@ -518,7 +584,7 @@ class Reader:
                     # replaying failed text. Another load failure waits for the
                     # explicit recovery button rather than retrying forever.
                     if not model.available and not self.closed:
-                        load_requested = True
+                        load_requested = self.model_enabled
                         self.ready = False
                         self.events.put(("status", "正在恢复本地声音，本次失败的任务不会自动重放…"))
         except Exception as exc:

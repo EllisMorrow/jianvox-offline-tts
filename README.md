@@ -11,7 +11,7 @@
 
 面向 Windows 的中文优先朗读工具，支持九位内置声音、语气描述、暂停、变速与音量增强。基于 Qwen3-TTS 1.7B CustomVoice 和 faster-qwen3-tts，不是 Qwen 官方客户端。
 
-> 当前版本：**v0.8.6**。首次使用请从 [Releases 发布页](https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest) 下载下文指定的源码包，并按步骤自动准备环境。
+> 当前版本：**v0.9.0**。首次使用请从 [Releases 发布页](https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest) 下载下文指定的源码包，并按步骤自动准备环境。
 
 ## 先确认电脑是否适用
 

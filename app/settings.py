@@ -61,7 +61,11 @@ class Preferences:
     symbol_filter_enabled: bool = False
     ignored_symbols: str = DEFAULT_IGNORED_SYMBOLS
 
+    model_enabled: bool = True
+
     def validate(self):
+        if not isinstance(self.model_enabled, bool):
+            raise ValueError("语音模型开关无效。")
         if self.voice not in {"serena", "vivian", "uncle_fu", "dylan", "eric", "ryan", "aiden", "ono_anna", "sohee"}:
             raise ValueError("请选择有效的声音。")
         if not isinstance(self.theme, str) or self.theme not in {"light", "dark", "system"}:

@@ -201,6 +201,20 @@ def select_sample(text: str, parts=None, target_units: float = 60, max_units: fl
     return Sample(selected, analyze_text(selected, sample_parts), sample_parts)
 
 
+def select_export_sample(text: str, parts) -> Sample:
+    if len(parts) < 3:
+        return select_sample(text, parts=parts)
+    samples = []
+    for index in (0, len(parts)//2, len(parts)-1):
+        part = parts[index]
+        if any(char.isalnum() for char in part):
+            samples.append(select_sample(part).text)
+    if not samples:
+        return select_sample(text, parts=parts)
+    combined = "\n".join(samples)
+    return Sample(combined, analyze_text(combined, samples), tuple(samples))
+
+
 def _validate_analysis(analysis: TextAnalysis):
     if (not isinstance(analysis, TextAnalysis)
             or not 1 <= analysis.characters <= MAX_CHARACTERS
