@@ -2,6 +2,7 @@
 from collections import OrderedDict
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+import hashlib
 import queue
 import threading
 import unittest
@@ -297,7 +298,7 @@ class WorkflowTests(unittest.TestCase):
         app.show_estimate.assert_not_called()
         self.assertFalse(app.calibrations)
 
-    def test_cache_uses_sample_language_instead_of_article_language(self):
+    def test_cache_keys_include_sample_content_and_speed(self):
         app = self.app()
         token = object()
         text = "中文介绍。" * 20 + "English reading words. " * 200
@@ -308,7 +309,7 @@ class WorkflowTests(unittest.TestCase):
         app.reader.probe = Mock(return_value=9)
         app.events.put(("estimate_prepared", (token, analysis, sample, "serena", "", 1.0)))
         app.poll()
-        self.assertEqual(app.estimate_job[2], ("serena", "", "zh"))
+        self.assertEqual(app.estimate_job[2], ("serena", "", 1.0, hashlib.sha256(sample.text.encode()).digest()))
 
     def test_event_burst_yields_to_gui(self):
         app = self.app()

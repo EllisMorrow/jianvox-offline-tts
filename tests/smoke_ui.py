@@ -12,7 +12,7 @@ from settings import Preferences
 from reader_ui import PANEL
 from reader_app import ERROR_COLOR
 from ui_themes import PALETTES, PALETTE_LABELS
-from ui_artwork import listening_paper
+from ui_artwork import icon
 from reader_core import AudioBuffer
 
 stdout, stderr = sys.stdout, sys.stderr
@@ -119,6 +119,17 @@ with patch.object(ctk.CTk, "mainloop"), patch("reader_app.clear_legacy_artifacts
         for page, binding in bindings:
             page.unbind("<Unmap>", binding)
         app.clear_text()
+        sample_list = "- 一级\n\t- " + "这是需要对齐的长段落。" * 35 + "\n\t\t-\n正文另起一行。"
+        app.text.insert("1.0", sample_list)
+        app.root.update()
+        native_text = app.text._textbox
+        first_body = native_text.bbox("2.3")
+        next_line = native_text.index(f"@{first_body[0]},{first_body[1]+first_body[3]} display linestart")
+        wrapped_body = native_text.bbox(next_line)
+        assert first_body and wrapped_body and abs(first_body[0] - wrapped_body[0]) <= 2
+        assert native_text.bbox("4.0")[0] > first_body[0]
+        assert native_text.get("1.0", "end-1c") == sample_list
+        app.clear_text()
         original_editor = app.text
         app.text.insert("1.0", "切换主题时保留这段公开测试文字。")
         app.reader = Mock()
@@ -161,7 +172,7 @@ with patch.object(ctk.CTk, "mainloop"), patch("reader_app.clear_legacy_artifacts
                         assert app.voice_menu.cget("dropdown_fg_color") == colors["PANEL"]
                         assert app.volume_slider.cget("progress_color") == colors["ACCENT"]
                         assert app.ui.nav["朗读"].cget("fg_color") == colors["SELECTED"]
-                        assert app.ui.empty_art.cget("image") is listening_paper(palette_id)
+                        assert app.ui.empty_art.cget("image") is icon("read", app.ui.colors["ACCENT"], 40)
                         assert app.dot.cget("text_color") == ERROR_COLOR, "Palette erased the error indicator"
                         assert app.status.get() == "公开的配色状态测试。"
                         assert app.text is original_editor and app.reader is original_reader and app.exporting

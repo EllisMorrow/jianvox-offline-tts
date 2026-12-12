@@ -1,6 +1,8 @@
 """View construction only. Task state and actions remain in reader_app.App."""
 import ctypes as C
 import webbrowser
+import re
+from tkinter.font import Font
 from ctypes import wintypes as W
 import customtkinter as ctk
 from tkinter import TclError
@@ -8,7 +10,7 @@ from hotkeys import ACTION_NAMES
 from reader_core import VOICES
 from version import VERSION
 from ui_tooltip import Tooltip
-from ui_artwork import icon, listening_paper
+from ui_artwork import icon
 from ui_themes import ThemeColor, get_palette, PALETTE_CHOICES
 
 BG, PANEL, INK, MUTED, ACCENT, HOVER, BORDER, SIDEBAR, SELECTED, FIELD, CONTROL, \
@@ -82,7 +84,7 @@ class ReaderUI:
         self.brand_mark.configure(image=icon("headphones", colors["ACCENT"], 25))
         self.app.clipboard_button.configure(image=icon("clipboard", colors["MUTED"], 16))
         self.app.export_button.configure(image=icon("export", colors["ACCENT"], 16))
-        self.empty_art.configure(image=listening_paper(name))
+        self.empty_art.configure(image=icon("read", colors["ACCENT"], 40))
         self.update_navigation()
 
     def font(self, size=13, bold=False):
@@ -292,6 +294,54 @@ class ReaderUI:
     def hide_export_progress(self):
         self.app.export_progress.grid_remove()
 
+    def format_editor_lists(self):
+        """Apply hanging indents without changing clipboard or editor text."""
+        text = self.app.text._textbox
+        font = Font(root=text, font=text.cget("font"))
+        space = max(1, font.measure(" "))
+        tags = getattr(self, "_list_tags", set())
+        for tag in tags:
+            text.tag_remove(tag, "1.0", "end")
+        text.configure(tabs=(space * 4,), tabstyle="wordprocessor")
+        marker = re.compile(r"^([ \t]*)([-+*•])(?:[ \t]+|$)")
+        prefixes = {}
+        lines = text.get("1.0", "end-1c").split("\n")
+        for line in lines:
+            match = marker.match(line)
+            if match:
+                prefixes[match[1]] = len(match[1].expandtabs(4))
+        levels = {n: i for i, n in enumerate(sorted(set(prefixes.values()) | {0}))}
+        continuation = None
+        marker_only = False
+        source_indent = 0
+        for index, line in enumerate(lines, 1):
+            match = marker.match(line)
+            if match:
+                indent = min(8, levels[prefixes[match[1]]]) * space * 3
+                body = indent + font.measure(match[2]) + space
+                hidden = len(match[1])
+                continuation = body
+                source_indent = prefixes[match[1]]
+                marker_only = not line[match.end():].strip()
+            elif (continuation is not None and line.strip()
+                  and (marker_only or len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip()) > source_indent)):
+                indent = body = continuation
+                hidden = len(line) - len(line.lstrip(" \t"))
+                marker_only = False
+            else:
+                continuation = None
+                continue
+            tag = f"list-margin-{indent}-{body}"
+            if tag not in tags:
+                text.tag_configure(tag, lmargin1=indent, lmargin2=body, wrap="char")
+                tags.add(tag)
+            text.tag_add(tag, f"{index}.0", f"{index+1}.0")
+            if hidden:
+                text.tag_configure("list-prefix", elide=True)
+                text.tag_add("list-prefix", f"{index}.0", f"{index}.{hidden}")
+                tags.add("list-prefix")
+        self._list_tags = tags
+
     def build_reader(self, parent):
         app = self.app
         parent.grid_columnconfigure(0, weight=1)
@@ -316,11 +366,18 @@ class ReaderUI:
         def changed(_):
             if app.text.edit_modified():
                 app.update_counter()
+                self.format_editor_lists()
                 app.text.edit_modified(False)
             self.refresh_empty_state()
         app.text.bind("<<Modified>>", changed)
+        def refresh_scaled_lists(_):
+            font = app.text._textbox.cget("font")
+            if font != getattr(self, "_editor_font", None):
+                self._editor_font = font
+                self.format_editor_lists()
+        app.text.bind("<Configure>", refresh_scaled_lists, add="+")
         self.empty_state = self.themed(ctk.CTkFrame, app.text, fg_color=PANEL, corner_radius=0)
-        self.empty_art = self.themed(ctk.CTkLabel, self.empty_state, text="", image=listening_paper(self.palette_name), height=148)
+        self.empty_art = self.themed(ctk.CTkLabel, self.empty_state, text="", image=icon("read", self.colors["ACCENT"], 40), height=52)
         self.empty_art.pack()
         self.empty_title = self.label(self.empty_state, "从一段文字开始", 17, True)
         self.empty_title.pack(pady=(6, 4))

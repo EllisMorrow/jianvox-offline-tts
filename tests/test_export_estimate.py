@@ -27,6 +27,16 @@ class AnalysisTests(unittest.TestCase):
 
 
 class SampleTests(unittest.TestCase):
+    def test_encoded_probe_uses_measured_duration_and_file_size(self):
+        parts = ["这是一段完整的测量文字。"] * 5
+        text = "\n".join(parts)
+        sample = select_export_sample(text, parts, full_segments=True)
+        self.assertEqual(sample.parts, tuple(parts))
+        result = estimate_export(sample.analysis, Calibration(sample.analysis, 10, 20, 64000), speed=1.3)
+        self.assertEqual(result.audio_seconds.upper, 21)
+        self.assertEqual(result.file_bytes.upper, 67200)
+        self.assertGreater(result.disk_bytes_upper, 2 * result.file_bytes.upper)
+
     def test_long_export_samples_opening_middle_and_end(self):
         parts = ("开头的中文。", "略过这一段。", "Middle section.", "略过另一段。", "结尾的中文。")
         result = select_export_sample("".join(parts), parts)

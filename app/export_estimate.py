@@ -56,6 +56,7 @@ class Calibration:
     analysis: TextAnalysis
     generation_seconds: float
     audio_seconds: float
+    encoded_bytes: int = 0
 
     def __post_init__(self):
         _validate_analysis(self.analysis)
@@ -71,6 +72,7 @@ class ExportEstimate:
     generation_seconds: EstimateRange | None
     disk_bytes_upper: int
     calibrated: bool
+    file_bytes: EstimateRange | None = None
 
 
 def _normalized(text: str) -> str:
@@ -201,7 +203,12 @@ def select_sample(text: str, parts=None, target_units: float = 60, max_units: fl
     return Sample(selected, analyze_text(selected, sample_parts), sample_parts)
 
 
-def select_export_sample(text: str, parts) -> Sample:
+def select_export_sample(text: str, parts, *, full_segments=False) -> Sample:
+    if full_segments:
+        indices = sorted({round(i * (len(parts)-1) / 4) for i in range(5)})
+        selected = tuple(parts[i] for i in indices)
+        combined = "\n".join(selected)
+        return Sample(combined, analyze_text(combined, selected), selected)
     if len(parts) < 3:
         return select_sample(text, parts=parts)
     samples = []
@@ -242,6 +249,19 @@ def estimate_export(analysis: TextAnalysis, calibration: Calibration | None = No
     _validate_analysis(analysis)
     if not math.isfinite(speed) or not .75 <= speed <= 1.5:
         raise ValueError("语速必须在 0.75–1.50 之间。")
+    if calibration and calibration.encoded_bytes:
+        sample = calibration.analysis
+        ratio = analysis.units / sample.units
+        segment_ratio = analysis.segments / sample.segments
+        complete = analysis == sample
+        scale = ratio if complete else .8 * ratio + .2 * segment_ratio
+        spread = .05 if complete else min(.55, .18 + .06 * math.log10(max(1, ratio))
+                                          + abs(analysis.english_fraction - sample.english_fraction))
+        def bounds(value):
+            return EstimateRange(value * scale * (1-spread), value * scale * (1+spread))
+        size = bounds(calibration.encoded_bytes)
+        return ExportEstimate(bounds(calibration.generation_seconds), bounds(calibration.audio_seconds),
+                              None, math.ceil(size.upper * 2 * 1.1), True, size)
     generation = total = None
     if calibration is None:
         # A broad speech-rate heuristic, with modest inter-segment pauses.

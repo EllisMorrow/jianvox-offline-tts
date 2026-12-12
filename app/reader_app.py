@@ -1,4 +1,5 @@
 """Focused Windows desktop reader; text stays in memory only."""
+import hashlib
 import logging
 import os
 import queue
@@ -243,7 +244,7 @@ class App:
                 filtered = filter_symbols(text, filter_enabled, ignored_symbols)
                 parts = split_text(filtered, max_chars=1_000_000)
                 analysis = analyze_text(filtered, parts=parts)
-                sample = select_export_sample(filtered, parts)
+                sample = select_export_sample(filtered, parts, full_segments=True)
                 self.events.put(("estimate_prepared", (token, analysis, sample, voice, style, speed)))
             except ValueError as exc:
                 self.events.put(("estimate_error", (token, str(exc))))
@@ -271,12 +272,16 @@ class App:
         result = estimate_export(analysis, calibration=calibration, speed=speed)
         self.finish_estimate()
         self.status.set(f"预计导出用时 {self.time_range(result.total_seconds)}（参考范围）。")
+        size = result.file_bytes
+        file_size = (f"预计 MP3 总大小：{size.lower / 1048576:.2f} – {size.upper / 1048576:.2f} MiB\n"
+                     if size else "")
         messagebox.showinfo("MP3 导出时间预估", (
             f"文字：{analysis.characters:,} 字 · {analysis.segments:,} 段\n"
             f"语速：{speed:.2f}×（按点击时的声音与语气估算）\n"
             f"预计导出用时：{self.time_range(result.total_seconds)}\n"
             f"预计音频时长：{self.time_range(result.audio_seconds)}\n"
-            f"建议磁盘可用空间：约 {max(1, math.ceil(result.disk_bytes_upper / 1048576)):,} MB\n\n"
+            f"{file_size}"
+            f"建议磁盘可用空间（含临时文件）：约 {max(1, math.ceil(result.disk_bytes_upper / 1048576)):,} MiB\n\n"
             "基于本机短样本推算，不包含模型启动和本次探测时间。"
             "正文类型、停顿、显卡负载及长时间运行都会影响实际耗时，范围仅供参考。\n\n"
             "样本不播放、不保存；测量数据仅保留到程序退出。"
@@ -608,9 +613,8 @@ class App:
                     self.show_error(data[1])
                 elif kind == "estimate_prepared" and data[0] is self.estimate_token:
                     token, analysis, sample, voice, style, speed = data
-                    # An English article can open with a Chinese introduction.
-                    # Cache by the language actually measured, not the whole article.
-                    key = (voice, style, sample.analysis.language_category)
+                    # Reuse a short probe only for identical sampled text and settings.
+                    key = (voice, style, speed, hashlib.sha256(sample.text.encode("utf-8")).digest())
                     calibration = self.calibrations.get(key) if analysis.segments < 3 else None
                     if calibration is not None:
                         self.calibrations.move_to_end(key)
@@ -618,7 +622,7 @@ class App:
                     else:
                         try:
                             self.estimate_job = (analysis, sample.analysis, key, speed)
-                            options = {"parts": sample.parts} if len(sample.parts) > 1 else {}
+                            options = {"parts": sample.parts, "speed": speed}
                             self.estimate_id = self.reader.probe(sample.text, voice, style, **options)
                             self.status.set("正在生成短样本估时，不播放、不保存… 可点击停止取消。")
                         except ValueError as exc:
@@ -627,7 +631,7 @@ class App:
                 elif kind == "probe_done" and data[0] == self.estimate_id and data[0] == self.reader.number:
                     analysis, sample_analysis, key, speed = self.estimate_job
                     try:
-                        calibration = Calibration(sample_analysis, data[1], data[2])
+                        calibration = Calibration(sample_analysis, *data[1:])
                         self.calibrations[key] = calibration
                         self.calibrations.move_to_end(key)
                         while len(self.calibrations) > 8:

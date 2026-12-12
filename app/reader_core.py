@@ -82,6 +82,7 @@ class Request:
     output: Path | None = None
     probe: bool = False
     plan: ExportPlan | None = None
+    encoded_probe: bool = False
 
 
 class AudioBuffer:
@@ -239,12 +240,12 @@ class Reader:
             self.condition.notify()
         return request.number
 
-    def probe(self, text, speaker="serena", style=DEFAULT_STYLE, *, parts=None):
+    def probe(self, text, speaker="serena", style=DEFAULT_STYLE, *, parts=None, speed=None):
         normalized = re.sub(r"[\t\r ]+", " ", text).strip()
         if not normalized:
             raise ValueError("没有可用于估算的文字。")
         samples = list(parts) if parts is not None else [normalized]
-        if not 1 <= len(samples) <= 3 or any(not p.strip() or len(p) > 320 for p in samples):
+        if not 1 <= len(samples) <= (5 if speed is not None else 3) or any(not p.strip() or len(p) > 320 for p in samples):
             raise ValueError("估算文字最多 320 字。")
         with self.condition:
             if (not self.ready or getattr(self, "export_number", None) is not None
@@ -256,7 +257,8 @@ class Reader:
                     raise ValueError("请在没有朗读或导出任务时进行估算。")
                 self.number += 1
                 request = Request(self.number, samples, speaker, style,
-                                  time.perf_counter(), output=None, probe=True)
+                                  time.perf_counter(), speed=speed or 1.0, output=None, probe=True,
+                                  encoded_probe=speed is not None)
                 self.probe_number = request.number
                 self.pending = request
                 self.condition.notify()
@@ -341,6 +343,19 @@ class Reader:
 
     def _run_probe_request(self, model, request, np):
         started = time.perf_counter()
+        if getattr(request, "encoded_probe", False):
+            import io
+            import soundfile as sf
+            from mp3_export import MP3_ENCODING
+            buffer = io.BytesIO()
+            with sf.SoundFile(buffer, "w", 24000, 1, **MP3_ENCODING) as writer:
+                self._render_parts(model, request, request.parts, np, writer, 0, started)
+            elapsed = time.perf_counter()-started
+            if self._active(request.number):
+                size = buffer.getbuffer().nbytes
+                buffer.seek(0)
+                return elapsed, sf.info(buffer).duration, size
+            return None
         audio_seconds = 0.0
         for part in request.parts:
             if not self._active(request.number):
@@ -405,7 +420,8 @@ class Reader:
         waves.clear()
         if depth >= 2 or len(part.strip()) < 2 or not model.available:
             raise failure
-        self.events.put(("export_retry", request.number))
+        if not request.probe:
+            self.events.put(("export_retry", request.number))
         midpoint = len(part) // 2
         cuts = [m.end() for m in re.finditer(r"[。！？；，!?;\n]|\s+", part)
                 if len(part)//4 <= m.end() <= 3*len(part)//4
@@ -441,7 +457,7 @@ class Reader:
                         if writer:
                             writer.write(apply_volume(wave, metadata["volume"]))
                             now = time.perf_counter()
-                            if now - last_activity >= .5:
+                            if not request.probe and now - last_activity >= .5:
                                 self.events.put(("export_activity", (
                                     request.number, completed, total)))
                                 last_activity = now
@@ -464,7 +480,7 @@ class Reader:
                     else:
                         self.audio.put(request.number, tail)
                 completed += len(part)
-                if writer:
+                if writer and not request.probe:
                     elapsed = time.perf_counter() - started
                     eta = elapsed * (total-completed) / max(1, completed)
                     self.events.put(("export_progress", (request.number, completed, total, eta)))

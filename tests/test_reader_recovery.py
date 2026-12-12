@@ -356,6 +356,15 @@ class ReaderRecoveryTests(unittest.TestCase):
         self.assertFalse(model.available)
         self.assertEqual(model.starts, 1)
 
+    def test_encoded_probe_measures_actual_mp3_without_saving(self):
+        reader, _, _, events = self.reader()
+        self.event(events, "ready")
+        number = reader.probe("公开估时样例。", speed=1.0)
+        _, elapsed, duration, size = self.event(events, "probe_done", number=number)
+        self.assertGreater(elapsed, 0)
+        self.assertAlmostEqual(duration, .1, delta=.02)
+        self.assertGreater(size, 0)
+
     def test_export_discards_partial_attempt_before_subdivision(self):
         class RecoveringModel(FakeModel):
             def stream(self, text, speaker, style, active=None):

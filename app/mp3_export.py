@@ -5,6 +5,9 @@ import shutil
 import tempfile
 import soundfile as sf
 
+MP3_ENCODING = dict(format="MP3", subtype="MPEG_LAYER_III",
+                    bitrate_mode="VARIABLE", compression_level=.7)
+
 
 class ExportCancelled(Exception):
     pass
@@ -95,8 +98,7 @@ class MP3Export:
         self.io = _CheckedIO(self.temp)
         try:
             self.writer = sf.SoundFile(self.io, mode="w", samplerate=24000, channels=1,
-                                        format="MP3", subtype="MPEG_LAYER_III",
-                                        bitrate_mode="VARIABLE", compression_level=.7)
+                                        **MP3_ENCODING)
             self.io.check()
         except Exception as exc:
             try:
