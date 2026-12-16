@@ -100,7 +100,7 @@ api(S, "Shell_NotifyIconW", W.BOOL, W.DWORD, C.POINTER(NOTIFYICONDATA))
 api(U, "LoadImageW", W.HANDLE, W.HINSTANCE, W.LPCWSTR, W.UINT, C.c_int, C.c_int, W.UINT)
 api(U, "DestroyIcon", W.BOOL, W.HICON)
 
-CLASS_NAME = "ReadSkiffLocalWindow_v1"
+CLASS_NAME = "QwenOfflineReaderLocalWindow_v1"
 COPY_SETTLE_SECONDS = .3
 COPY_RECOVERY_SECONDS = .35
 
@@ -322,7 +322,7 @@ class Native:
         self.initial_bindings = validate_bindings(bindings or DEFAULT_HOTKEYS)
         self.commands = queue.Queue()
         self.icon = None
-        self.mutex = K.CreateMutexW(None, False, "Local\\ReadSkiff_Desktop_1")
+        self.mutex = K.CreateMutexW(None, False, "Local\\QwenOfflineReader_Desktop_1")
         self.existing = C.get_last_error() == 183
         if self.existing:
             hwnd = U.FindWindowW(CLASS_NAME, None)
@@ -438,9 +438,9 @@ class Native:
         if not self.hwnd:
             self.events.put(("error", f"无法创建快捷键窗口：{C.get_last_error()}"))
             return
-        from settings import asset_path
-        icon_path = asset_path("app.ico")
-        self.icon = U.LoadImageW(None, str(icon_path), 1, 32, 32, 0x10) if icon_path.is_file() else None
+        from pathlib import Path
+        icon_path = Path(__file__).resolve().parent.parent / "assets" / "app.ico"
+        self.icon = U.LoadImageW(None, str(icon_path), 1, 32, 32, 0x10)
         self._keys(self.initial_bindings, self.initial_priority)
         if not self._tray(0):
             self.events.put(("tray_error", None))

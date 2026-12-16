@@ -52,7 +52,7 @@ class FakeModel:
         if text.strip() and all(char in "后章故障。" for char in text.strip()):
             raise ModelFailure("generation_limit")
         if active is None or active():
-            yield np.ones(2400, dtype=np.float32) * .1, 44100, {}
+            yield np.ones(2400, dtype=np.float32) * .1, 24000, {}
 
     def close(self):
         self.closes += 1
@@ -91,7 +91,7 @@ class ContinuousModel(FakeModel):
                 self.chunks_requested += 1
                 if self.chunks_requested == 14:
                     self.fourteenth_requested.set()
-                yield np.ones(15360, dtype=np.float32) * .1, 44100, {}
+                yield np.ones(15360, dtype=np.float32) * .1, 24000, {}
         finally:
             self.iterator_closed.set()
 
@@ -145,7 +145,7 @@ class ReaderRecoveryTests(unittest.TestCase):
         class StalledModel(FakeModel):
             def stream(self, text, speaker, style, active=None):
                 self.texts.append(text)
-                yield np.ones(2400, dtype=np.float32) * .1, 44100, {}
+                yield np.ones(2400, dtype=np.float32) * .1, 24000, {}
                 if len(self.texts) == 1:
                     raise ModelFailure("audio_stalled")
 
@@ -165,7 +165,7 @@ class ReaderRecoveryTests(unittest.TestCase):
     def test_stalled_export_removes_partial_mp3_and_never_reports_success(self):
         class StalledModel(FakeModel):
             def stream(self, text, speaker, style, active=None):
-                yield np.ones(2400, dtype=np.float32) * .1, 44100, {}
+                yield np.ones(2400, dtype=np.float32) * .1, 24000, {}
                 raise ModelFailure("audio_stalled")
 
         reader, _, _, events = self.reader(model=StalledModel())
@@ -369,7 +369,7 @@ class ReaderRecoveryTests(unittest.TestCase):
         class RecoveringModel(FakeModel):
             def stream(self, text, speaker, style, active=None):
                 self.texts.append(text)
-                yield np.ones(2400, dtype=np.float32) * .1, 44100, {}
+                yield np.ones(2400, dtype=np.float32) * .1, 24000, {}
                 if text == "第一句。第二句。":
                     raise ModelFailure("audio_stalled")
 

@@ -16,8 +16,7 @@ class StartupTests(unittest.TestCase):
     def test_disable_deletes_only_own_startup_value(self):
         with patch.object(startup.winreg, "OpenKey"), patch.object(startup.winreg, "DeleteValue") as delete:
             startup.set_enabled(False)
-            deleted = {call.args[1] for call in delete.call_args_list}
-            self.assertEqual(deleted, {startup.NAME, startup.LEGACY_NAME})
+            self.assertEqual(delete.call_args.args[1], startup.NAME)
 
     def test_missing_startup_is_disabled(self):
         with patch.object(startup.winreg, "OpenKey", side_effect=FileNotFoundError):

@@ -1,29 +1,21 @@
-"""Supervised local-only audio.cpp server client for Audio8 TTS."""
+"""A supervised, local-only model process with bounded IPC and cancellation."""
 from __future__ import annotations
 
 import ctypes
-import http.client
-import json
+import multiprocessing as mp
 import os
-import socket
-import subprocess
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-
-from settings import is_valid_voice_id, model_file_path, server_executable, voices_directory
-from version import SAMPLE_RATE
 
 
 @dataclass(frozen=True)
 class ModelTimings:
-    startup: float = 90.0
-    chunk: float = 45.0
+    startup: float = 180.0
+    chunk: float = 30.0
     cancel: float = 2.0
-    shutdown: float = 3.0
-    poll: float = .15
+    shutdown: float = 2.0
+    poll: float = .05
 
     def __post_init__(self):
         if any(value <= 0 for value in (self.startup, self.chunk, self.cancel,
@@ -38,8 +30,18 @@ class ModelFailure(RuntimeError):
         super().__init__(code)
 
 
+class _WorkerFault(Exception):
+    def __init__(self, code, fatal=False):
+        self.code, self.fatal = code, fatal
+
+
 class _AudioProgress:
-    """Inspect raw model output before volume/tempo/playback."""
+    """A live IPC heartbeat is not proof that synthesis is producing sound.
+
+    Inspect raw model output, before volume/tempo/playback, so muting or pausing
+    cannot trigger this guard. Allow normal pauses and initial codec buffering;
+    never silently skip text or replay already audible speech on failure.
+    """
     MAX_EMPTY_CHUNKS = 8
     MAX_SILENCE_SECONDS = 12.0
     SILENCE_PEAK = 1e-5
@@ -48,8 +50,7 @@ class _AudioProgress:
     RELATIVE_NOISE_RMS = .005
     RELATIVE_NOISE_PEAK = .05
 
-    def __init__(self, expected_rate=SAMPLE_RATE):
-        self.expected_rate = expected_rate
+    def __init__(self):
         self.empty_chunks = 0
         self.silent_seconds = 0.0
         self.heard_sound = False
@@ -57,7 +58,7 @@ class _AudioProgress:
 
     def observe(self, wave, rate):
         import numpy as np
-        if rate != self.expected_rate:
+        if rate != 24000:
             raise ModelFailure("sample_rate")
         data = np.asarray(wave, dtype=np.float32).reshape(-1)
         if not np.isfinite(data).all():
@@ -71,6 +72,9 @@ class _AudioProgress:
         peak = float(np.max(np.abs(data)))
         rms = float(np.sqrt(np.mean(data * data)))
         self.reference_rms = max(self.reference_rms, rms)
+        # The observed failure is a low-level codec noise floor, not zero PCM.
+        # Require BOTH an absolute quiet level and a large drop from this
+        # segment's own signal. Uniformly quiet voices keep their own scale.
         rms_limit = max(self.SILENCE_PEAK, min(
             self.MAX_NOISE_RMS, self.reference_rms * self.RELATIVE_NOISE_RMS))
         peak_limit = max(self.SILENCE_PEAK, min(
@@ -88,8 +92,131 @@ class _AudioProgress:
             raise ModelFailure("audio_stalled")
 
 
+def _error_category(error):
+    if isinstance(error, _WorkerFault):
+        return error.code, error.fatal
+    # Inspect locally, but never send exception strings, source text or paths.
+    detail = str(error).lower()
+    if type(error).__name__ == "OutOfMemoryError" or "out of memory" in detail:
+        return "out_of_memory", True
+    if any(value in detail for value in ("cuda", "cublas", "cudnn", "device-side assert")):
+        return "gpu_failure", True
+    return "generation_failed", True
+
+
+def _close_iterator(iterator):
+    if iterator is not None:
+        try:
+            iterator.close()
+        except Exception:
+            # Preserve the original fault; the parent terminates an unresponsive
+            # process and never reuses a model after a fatal failure.
+            return False
+    return True
+
+
+def _worker(connection):
+    """Loaded only in the child; the desktop process never imports torch."""
+    from privacy import quiet_runtime
+    from settings import LOCAL
+    quiet_runtime()
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
+                      HF_HUB_DISABLE_TELEMETRY="1", GRADIO_ANALYTICS_ENABLED="False",
+                      DO_NOT_TRACK="1", HF_HOME=str(LOCAL / "cache" / "huggingface"),
+                      OMP_NUM_THREADS="4", MKL_NUM_THREADS="4")
+    iterator = None
+    try:
+        command = connection.recv()
+        if command[0] != "load":
+            return
+        model_path = Path(command[1])
+        if not (model_path / "config.json").is_file():
+            raise _WorkerFault("missing_model", True)
+        import numpy as np
+        import torch
+        from faster_qwen3_tts import FasterQwen3TTS
+        torch.set_num_threads(4)
+        torch.set_num_interop_threads(1)
+        if not torch.cuda.is_available():
+            raise _WorkerFault("gpu_unavailable", True)
+        model = FasterQwen3TTS.from_pretrained(
+            str(model_path), device="cuda", dtype=torch.bfloat16,
+            attn_implementation="sdpa", max_seq_len=2048, local_files_only=True)
+        model.warmup(prefill_len=100)
+        with torch.inference_mode():
+            for _ in model.generate_custom_voice_streaming(
+                    text="你好，声音已经准备好了。", speaker="serena", language="Chinese",
+                    chunk_size=8, max_new_tokens=150):
+                pass
+        connection.send(("ready",))
+        while True:
+            # EOF also closes idle children when the desktop process disappears.
+            command = connection.recv()
+            kind = command[0]
+            if kind in {"close", "cancel"}:
+                closed = _close_iterator(iterator)
+                iterator = None
+                if kind == "close":
+                    return
+                if not closed:
+                    connection.send(("error", "generation_failed", True))
+                    return
+                connection.send(("cancelled",))
+            elif kind == "stream" and iterator is None:
+                _, text, speaker, style = command
+                try:
+                    iterator = model.generate_custom_voice_streaming(
+                        text=text, speaker=speaker, language="Auto", instruct=style,
+                        chunk_size=8, max_new_tokens=1800, temperature=.7, top_p=.95)
+                    connection.send(("started",))
+                finally:
+                    text = speaker = style = command = None
+            elif kind == "next" and iterator is not None:
+                try:
+                    with torch.inference_mode():
+                        wave, rate, metadata = next(iterator)
+                    steps = int(metadata.get("total_steps_so_far", 0))
+                    if steps >= 1800:
+                        raise _WorkerFault("generation_limit")
+                    if rate != 24000:
+                        raise _WorkerFault("sample_rate")
+                    wave = np.asarray(wave, dtype=np.float32).reshape(-1)
+                    if not np.isfinite(wave).all():
+                        raise _WorkerFault("invalid_audio")
+                    connection.send(("wave", wave, rate, {"total_steps_so_far": steps}))
+                    wave = metadata = None
+                except StopIteration:
+                    iterator = None
+                    graph = model.talker_graph
+                    if int(graph.cache_position.item()) >= graph.max_seq_len - 2:
+                        connection.send(("error", "cache_limit", False))
+                    else:
+                        connection.send(("done",))
+                except Exception as error:
+                    code, fatal = _error_category(error)
+                    fatal = not _close_iterator(iterator) or fatal
+                    iterator = None
+                    connection.send(("error", code, fatal))
+                    if fatal:
+                        return
+            else:
+                connection.send(("error", "worker_protocol", True))
+                return
+    except (EOFError, BrokenPipeError, ConnectionResetError):
+        pass
+    except Exception as error:
+        code, _ = _error_category(error)
+        try:
+            connection.send(("error", code, True))
+        except (OSError, EOFError):
+            pass
+    finally:
+        _close_iterator(iterator)
+        connection.close()
+
+
 class _WindowsJob:
-    """Kill the inference process even if its parent exits without Python cleanup."""
+    """Kill the model even if its parent exits without Python cleanup."""
     def __init__(self, process_id):
         self.handle = None
         if os.name != "nt":
@@ -149,283 +276,162 @@ class _WindowsJob:
             self.handle = None
 
 
-def _pick_loopback_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-class _WavHeaderStripper:
-    """Streaming RIFF/WAVE header stripper that never assumes a fixed 44-byte header
-    and safely passes through raw PCM unchanged."""
-    def __init__(self):
-        self._buf = bytearray()
-        self._state = "init"  # "init" | "chunks" | "skip" | "done"
-        self._skip_remaining = 0
-
-    def feed(self, data: bytes) -> bytes:
-        if not data:
-            return b""
-        if self._state == "done":
-            return data
-        self._buf.extend(data)
-        while True:
-            if self._state == "init":
-                if len(self._buf) < 12:
-                    return b""
-                if self._buf[:4] != b"RIFF" or self._buf[8:12] != b"WAVE":
-                    self._state = "done"
-                    out = bytes(self._buf)
-                    self._buf.clear()
-                    return out
-                del self._buf[:12]
-                self._state = "chunks"
-            elif self._state == "chunks":
-                if len(self._buf) < 8:
-                    return b""
-                chunk_id = bytes(self._buf[:4])
-                chunk_size = int.from_bytes(self._buf[4:8], "little")
-                del self._buf[:8]
-                if chunk_id == b"data":
-                    self._state = "done"
-                    out = bytes(self._buf)
-                    self._buf.clear()
-                    return out
-                # RIFF chunks are word-aligned (padded to even byte count)
-                self._skip_remaining = chunk_size + (chunk_size & 1)
-                self._state = "skip"
-            elif self._state == "skip":
-                if len(self._buf) < self._skip_remaining:
-                    self._skip_remaining -= len(self._buf)
-                    self._buf.clear()
-                    return b""
-                del self._buf[:self._skip_remaining]
-                self._skip_remaining = 0
-                self._state = "chunks"
-
-
 class ModelClient:
-    """Single-owner local audio.cpp server session bound strictly to 127.0.0.1."""
-    MODEL_ID = "audio8"
-    PCM_CHUNK_BYTES = 8192  # 4096 int16 samples (~93ms at 44.1 kHz)
-    FADE_SAMPLES = 220      # 5ms click-free fade-in/out at segment boundaries
-
-    def __init__(self, model_path=None, *, timings=None, server_path=None, backend="cuda"):
-        self.model_path = Path(model_path) if model_path else model_file_path()
-        self.backend = backend if backend in {"cuda", "cpu"} else "cuda"
-        self.server_path = Path(server_path) if server_path else server_executable(self.backend)
+    """Single-owner model session. No automatic replay of failed user text."""
+    def __init__(self, model_path, *, timings=None, worker_target=None):
+        self.model_path = str(model_path)
         self.timings = timings or ModelTimings()
-        self._process = None
-        self._job = None
-        self._port = None
+        self._target = worker_target or _worker
+        self._process = self._connection = self._job = None
         self.available = False
 
-    def _resolve_model_file(self) -> Path:
-        path = Path(self.model_path)
-        if path.is_file():
-            return path
-        if path.is_dir():
-            ggufs = sorted(path.glob("*.gguf"))
-            if ggufs:
-                return ggufs[0]
-        return model_file_path()
-
-    def _resolve_server_exe(self) -> Path:
-        path = Path(self.server_path)
-        if path.is_file() and not path.is_symlink():
-            return path
-        return server_executable(self.backend)
-
-    def _health_ok(self) -> bool:
-        if not self._port:
-            return False
+    def _send(self, packet):
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{self._port}/v1/models", timeout=1.5) as resp:
-                if resp.status != 200:
-                    return False
-                data = json.loads(resp.read().decode("utf-8"))
-                return any(m.get("id") == self.MODEL_ID and m.get("loaded") for m in data.get("data", []))
-        except Exception:
-            return False
+            self._connection.send(packet)
+        except (OSError, EOFError, AttributeError) as error:
+            self._terminate()
+            raise ModelFailure("worker_crashed") from None
+
+    def _receive(self, timeout, *, active=None, timeout_code="worker_timeout"):
+        deadline = time.monotonic() + timeout
+        while True:
+            if active is not None and not active():
+                return None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._terminate()
+                raise ModelFailure(timeout_code)
+            try:
+                if self._connection.poll(min(self.timings.poll, remaining)):
+                    return self._connection.recv()
+            except (OSError, EOFError, AttributeError):
+                self._terminate()
+                raise ModelFailure("worker_crashed") from None
+            if self._process is None or not self._process.is_alive():
+                self._terminate()
+                raise ModelFailure("worker_crashed")
+
+    def _check(self, packet, expected):
+        if packet[0] == "error":
+            _, code, fatal = packet
+            if fatal:
+                self._terminate()
+            raise ModelFailure(code)
+        if packet[0] != expected:
+            self._terminate()
+            raise ModelFailure("worker_protocol")
 
     def start(self, active=None):
-        if self.available and self._process is not None and self._process.poll() is None:
+        if self.available:
             return True
         self.close()
         if active is not None and not active():
             return False
-
-        model_file = self._resolve_model_file()
-        if not model_file.is_file():
-            raise ModelFailure("missing_model")
-
-        exe = self._resolve_server_exe()
-        if not exe.is_file():
-            raise ModelFailure("dependencies")
-
-        self._port = _pick_loopback_port()
-        vdir = voices_directory()
-        cmd = [
-            str(exe),
-            "--host", "127.0.0.1",
-            "--port", str(self._port),
-            "--no-ui",
-            "--backend", self.backend,
-            "--model", str(model_file),
-            "--family", "audio8_tts",
-            "--model-id", self.MODEL_ID,
-            "--max-loaded-models", "1",
-            "--session-option", "reference_cache_slots=6",
-        ]
-        if vdir.is_dir():
-            cmd.extend(["--voice-dir", str(vdir)])
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        context = mp.get_context("spawn")
+        parent, child = context.Pipe()
+        process = context.Process(target=self._target, args=(child,),
+                                  name="jianvox-model", daemon=True)
+        self._connection, self._process = parent, process
         try:
-            self._process = subprocess.Popen(
-                cmd,
-                cwd=str(exe.parent),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=creationflags,
-            )
-            self._job = _WindowsJob(self._process.pid)
-        except ModelFailure:
-            self._terminate()
-            raise
-        except OSError:
-            self._terminate()
-            raise ModelFailure("dependencies") from None
-
-        deadline = time.monotonic() + self.timings.startup
-        while True:
-            if active is not None and not active():
+            process.start()
+            child.close()
+            self._job = _WindowsJob(process.pid)
+            self._send(("load", self.model_path))
+            packet = self._receive(self.timings.startup, active=active,
+                                   timeout_code="startup_timeout")
+            if packet is None:
                 self._terminate()
                 return False
-            if self._process.poll() is not None:
-                self._terminate()
-                raise ModelFailure("gpu_failure" if self.backend == "cuda" else "generation_failed")
-            if self._health_ok():
-                self.available = True
-                return True
-            if time.monotonic() >= deadline:
-                self._terminate()
-                raise ModelFailure("startup_timeout")
-            time.sleep(self.timings.poll)
+            self._check(packet, "ready")
+            self.available = True
+            return True
+        except Exception:
+            child.close()
+            self._terminate()
+            raise
 
-    def stream(self, text, speaker="default", style="", active=None, *,
-               temperature=0.7, top_p=0.90, top_k=50, seed=42):
-        import numpy as np
-        if not self.available or self._process is None or self._process.poll() is not None:
-            self.available = False
+    def _cancel(self):
+        if self._connection is None:
+            return
+        try:
+            self._send(("cancel",))
+            deadline = time.monotonic() + self.timings.cancel
+            while True:
+                packet = self._receive(max(.001, deadline - time.monotonic()))
+                if packet[0] == "cancelled":
+                    return
+                if packet[0] == "error" and packet[2]:
+                    self._terminate()
+                    return
+                if time.monotonic() >= deadline:
+                    self._terminate()
+                    return
+        except ModelFailure:
+            self._terminate()
+
+    def stream(self, text, speaker, style, active=None):
+        if not self.available:
             raise ModelFailure("worker_unavailable")
         if active is not None and not active():
             return
-
-        body = {
-            "model": self.MODEL_ID,
-            "input": text,
-            "response_format": "pcm",
-            "temperature": temperature,
-            "top_p": top_p,
-            "top_k": top_k,
-            "seed": seed,
-        }
-        if speaker and speaker != "default" and is_valid_voice_id(speaker):
-            vdir = voices_directory()
-            wav_path = vdir / f"{speaker}.wav"
-            txt_path = vdir / f"{speaker}.txt"
-            if wav_path.is_file() and not wav_path.is_symlink() and txt_path.is_file() and not txt_path.is_symlink():
-                body["voice"] = speaker
-                body["reference_text"] = txt_path.read_text(encoding="utf-8").strip()
-        payload = json.dumps(body).encode("utf-8")
-
-        conn = http.client.HTTPConnection("127.0.0.1", self._port, timeout=self.timings.chunk)
-        progress = _AudioProgress(expected_rate=SAMPLE_RATE)
-        leftover = b""
         completed = False
+        progress = _AudioProgress()
+        self._send(("stream", text, speaker, style))
+        text = None
         try:
-            conn.request(
-                "POST",
-                "/v1/audio/speech",
-                body=payload,
-                headers={"Content-Type": "application/json", "Connection": "close"},
-            )
-            resp = conn.getresponse()
-            if resp.status != 200:
-                if resp.status in (503, 504):
-                    raise ModelFailure("worker_timeout")
-                raise ModelFailure("generation_failed")
-
-            stripper = _WavHeaderStripper()
-            first_pcm = True
-            while active is None or active():
-                raw = resp.read(self.PCM_CHUNK_BYTES)
-                if not raw:
-                    break
-                stripped = stripper.feed(raw)
-                if not stripped:
-                    continue
-                buf = leftover + stripped
-                usable = len(buf) - (len(buf) % 2)
-                leftover = buf[usable:]
-                if not usable:
-                    continue
-                pcm = np.frombuffer(buf[:usable], dtype="<i2").astype(np.float32) / 32768.0
-                if first_pcm and len(pcm) > 0:
-                    first_pcm = False
-                    n = min(self.FADE_SAMPLES, len(pcm))
-                    if n > 1:
-                        pcm = pcm.copy()
-                        pcm[:n] *= np.linspace(0.0, 1.0, n, dtype=np.float32)
-                progress.observe(pcm, SAMPLE_RATE)
-                yield pcm, SAMPLE_RATE, {}
-            if active is None or active():
-                progress.finish()
-                completed = True
-        except ModelFailure:
-            if self._process is None or self._process.poll() is not None:
-                self._terminate()
-            raise
-        except socket.timeout:
-            if self._process is None or self._process.poll() is not None:
-                self._terminate()
-                raise ModelFailure("worker_crashed") from None
-            raise ModelFailure("worker_timeout") from None
-        except (OSError, http.client.HTTPException):
-            if self._process is None or self._process.poll() is not None:
-                self._terminate()
-                raise ModelFailure("worker_crashed") from None
-            if active is not None and not active():
+            packet = self._receive(self.timings.chunk, active=active)
+            if packet is None:
                 return
-            raise ModelFailure("generation_failed") from None
+            self._check(packet, "started")
+            while active is None or active():
+                self._send(("next",))
+                packet = self._receive(self.timings.chunk, active=active)
+                if packet is None:
+                    return
+                if packet[0] == "done":
+                    progress.finish()
+                    completed = True
+                    return
+                self._check(packet, "wave")
+                progress.observe(packet[1], packet[2])
+                yield packet[1], packet[2], packet[3]
+                packet = None
         finally:
-            try:
-                conn.close()
-            except Exception:
-                pass
-            if not completed and self._process is not None and self._process.poll() is not None:
-                self._terminate()
+            if not completed and self.available:
+                try:
+                    self._cancel()
+                except ModelFailure:
+                    # Cleanup must not mask the generation failure or
+                    # GeneratorExit. start() still refuses a surviving worker.
+                    pass
 
     def _terminate(self):
         self.available = False
-        proc = self._process
-        if proc is not None:
-            if proc.poll() is None:
-                try:
-                    proc.terminate()
-                    proc.wait(timeout=self.timings.shutdown)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    try:
-                        proc.wait(timeout=self.timings.shutdown)
-                    except subprocess.TimeoutExpired:
-                        raise ModelFailure("worker_cleanup")
+        process = self._process
+        if process is not None and process.pid is not None:
+            if process.is_alive():
+                process.terminate()
+            process.join(self.timings.shutdown)
+            if process.is_alive():
+                process.kill()
+                process.join(self.timings.shutdown)
+            if process.is_alive():
+                # Keep this handle so a later start cannot create a second model.
+                raise ModelFailure("worker_cleanup")
+            process.close()
         self._process = None
-        self._port = None
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
         if self._job is not None:
             self._job.close()
             self._job = None
 
     def close(self):
+        if self._connection is not None:
+            try:
+                self._connection.send(("close",))
+                self._process.join(self.timings.shutdown)
+            except (OSError, EOFError, AttributeError):
+                pass
         self._terminate()
