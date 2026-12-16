@@ -61,6 +61,12 @@ def icon(name, colors, size=18):
             rounded((9, 3, 15, 7), 2, color)
             line([(9, 12), (15, 12)], color)
             line([(9, 16), (13, 16)], color)
+        elif name == "clipboard_mp3":
+            rounded((4, 5, 16, 21), 3, None, color)
+            rounded((7, 3, 13, 7), 2, color)
+            line([(10, 12), (10, 17)], color)
+            line([(14, 10), (14, 18)], color)
+            line([(18, 12), (18, 16)], color)
         elif name == "export":
             line([(12, 3), (12, 15)], color)
             line([(7, 10), (12, 15), (17, 10)], color)

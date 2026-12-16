@@ -24,7 +24,8 @@ from export_estimate import analyze_text, select_export_sample, Calibration, est
 from reader_ui import ReaderUI
 from ui_themes import get_palette, PALETTE_LABELS, PALETTE_CHOICES
 from runtime_errors import RuntimeIssue
-from win_native import Native, CopyCancelled, clipboard_text, copy_selection, clear_clipboard_if_unchanged, U
+from win_native import (Native, CopyCancelled, CopyUnavailable, clipboard_text, copy_selection,
+                        clear_clipboard_if_unchanged, copy_file_to_clipboard, clipboard_files, U)
 
 from symbol_filter import filter_symbols
 from version import APP_NAME, VERSION
@@ -97,6 +98,10 @@ class App:
         self.res_detail = tk.StringVar(value="")
         self.res_preparing = False
         self.res_cancel = None
+        self.export_to_clipboard = False
+        self.export_clipboard_path = None
+        self.export_clipboard_sequence = None
+        self.last_clipboard_mp3 = None
         self.priority_hotkeys = tk.BooleanVar(value=self.preferences.priority_hotkeys)
         self.export_mode = tk.StringVar(value="分章 MP3" if self.preferences.chaptered_export else "单个 MP3")
         self.diagnostic_text = tk.StringVar(value="本次运行暂无错误记录；诊断仅在内存中保留。")
@@ -223,19 +228,117 @@ class App:
             self.exporting = True
             self.export_chapters_saved = 0
             self.export_chaptered = self.export_mode.get() == "分章 MP3"
+            self.export_to_clipboard = False
+            self.export_clipboard_path = None
+            self.export_clipboard_sequence = None
             self.export_error = None
             self.preferences.export_directory = str(Path(target).parent)
             self.export_directory.set(self.preferences.export_directory)
             self.persist()
             self.export_button.configure(state="disabled")
+            if hasattr(self, "clipboard_mp3_button"):
+                self.clipboard_mp3_button.configure(state="disabled")
             self.estimate_button.configure(state="disabled")
             self.pause_button.configure(state="disabled")
             self.export_mode_menu.configure(state="disabled")
+            if hasattr(self, "retry_copy_mp3_button"):
+                self.retry_copy_mp3_button.grid_remove()
             self.ui.show_export_progress()
             self.export_progress.set(0)
             self.status.set("正在导出 MP3，准备第一段… 可点击停止取消。")
         except (OSError, ValueError) as exc:
             self.show_error(str(exc))
+
+    @staticmethod
+    def clipboard_export_dir():
+        folder = get_data_root() / "exports" / "clipboard"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    @classmethod
+    def next_clipboard_mp3_path(cls, directory=None):
+        import secrets
+        from datetime import datetime
+        folder = Path(directory) if directory is not None else cls.clipboard_export_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        for _ in range(16):
+            candidate = folder / f"JianVox_{stamp}_{secrets.token_hex(2)}.mp3"
+            if not candidate.exists():
+                return candidate
+        raise OSError("无法生成唯一的剪贴板 MP3 文件名。")
+
+    def clipboard_to_mp3(self):
+        if self.exporting or self.estimating:
+            self.show_error("请先停止当前导出或预估，再生成剪贴板 MP3。")
+            return
+        if not self.reader or not self.reader.ready:
+            self.show_error("请等待声音准备完成。" if getattr(self.preferences, "model_enabled", True)
+                            else "请先在设置中开启语音模型。")
+            return
+        self.status.set("正在读取剪贴板文字…")
+        try:
+            text, sequence = clipboard_text(with_sequence=True)
+        except CopyUnavailable as exc:
+            if exc.code == "no_text":
+                self.show_error("剪贴板中没有可生成音频的文字。")
+            else:
+                self.show_error(str(exc))
+            return
+        except (ValueError, OSError) as exc:
+            self.show_error(str(exc))
+            return
+        if not text or not text.strip():
+            self.show_error("剪贴板中没有可生成音频的文字。")
+            return
+        try:
+            self.save_playback()
+            target = self.next_clipboard_mp3_path()
+            number = self.reader.submit(
+                self.prepare_speech_text(text),
+                self.preferences.voice,
+                self.preferences.style,
+                speed=self.preferences.speed,
+                output=str(target),
+                chaptered=False,
+            )
+            self.export_id = number
+            self.export_summary = "正在估算剩余时间"
+            self.exporting = True
+            self.export_chapters_saved = 0
+            self.export_chaptered = False
+            self.export_to_clipboard = True
+            self.export_clipboard_path = target
+            self.export_clipboard_sequence = sequence
+            self.export_error = None
+            self.export_button.configure(state="disabled")
+            if hasattr(self, "clipboard_mp3_button"):
+                self.clipboard_mp3_button.configure(state="disabled")
+            self.estimate_button.configure(state="disabled")
+            self.pause_button.configure(state="disabled")
+            self.export_mode_menu.configure(state="disabled")
+            if hasattr(self, "retry_copy_mp3_button"):
+                self.retry_copy_mp3_button.grid_remove()
+            self.ui.show_export_progress()
+            self.export_progress.set(0)
+            self.status.set("正在生成剪贴板 MP3… 可点击停止取消。")
+        except (OSError, ValueError) as exc:
+            self.show_error(str(exc))
+
+    def retry_copy_clipboard_mp3(self):
+        path = getattr(self, "last_clipboard_mp3", None)
+        if not path or not Path(path).is_file():
+            self.retry_copy_mp3_button.grid_remove()
+            self.show_error("找不到此前生成的 MP3 文件。")
+            return
+        try:
+            hwnd = self.root.winfo_id() if getattr(self, "root", None) else None
+            copy_file_to_clipboard(path, expected_sequence=None, hwnd=hwnd)
+            self.retry_copy_mp3_button.grid_remove()
+            self.status.set("MP3 已复制到剪贴板，可按 Ctrl+V 粘贴文件。")
+            self.dot.configure(text_color=SUCCESS_COLOR)
+        except (CopyUnavailable, OSError, FileNotFoundError) as exc:
+            self.show_error(f"复制 MP3 失败：{exc}")
 
     def estimate_export_time(self):
         if not self.reader or not self.reader.ready:
@@ -853,16 +956,42 @@ class App:
                 elif kind in {"export_done", "export_cancelled"}:
                     number = data[0] if kind == "export_done" else data
                     if number == self.export_id:
+                        was_clip = getattr(self, "export_to_clipboard", False)
+                        clip_path = getattr(self, "export_clipboard_path", None)
+                        clip_seq = getattr(self, "export_clipboard_sequence", None)
                         self.exporting = False
                         self.export_id = None
+                        self.export_to_clipboard = False
+                        self.export_clipboard_path = None
+                        self.export_clipboard_sequence = None
                         self.export_button.configure(state="normal")
+                        if hasattr(self, "clipboard_mp3_button"):
+                            self.clipboard_mp3_button.configure(state="normal")
                         self.estimate_button.configure(state="normal")
                         self.pause_button.configure(state="normal", text="暂停")
                         self.export_mode_menu.configure(state="normal")
                         self.ui.hide_export_progress()
                         if kind == "export_done":
-                            self.status.set(f"已保存 {self.export_chapters_saved} 个分章 MP3。" if self.export_chaptered else
-                                            "MP3 已保存到你选择的位置。")
+                            if was_clip and clip_path is not None:
+                                self.last_clipboard_mp3 = clip_path
+                                self.status.set("正在复制 MP3 到剪贴板…")
+                                try:
+                                    hwnd = self.root.winfo_id() if getattr(self, "root", None) else None
+                                    copied = copy_file_to_clipboard(clip_path, expected_sequence=clip_seq, hwnd=hwnd)
+                                    if copied:
+                                        self.status.set("MP3 已生成并复制到剪贴板，可按 Ctrl+V 粘贴文件。")
+                                        self.dot.configure(text_color=SUCCESS_COLOR)
+                                    else:
+                                        self.status.set("MP3 已生成，但剪贴板内容已更新，未自动覆盖。")
+                                        if hasattr(self, "retry_copy_mp3_button"):
+                                            self.retry_copy_mp3_button.grid()
+                                except (CopyUnavailable, OSError, FileNotFoundError) as exc:
+                                    self.show_error(f"MP3 已生成，但复制到剪贴板失败：{exc}")
+                                    if hasattr(self, "retry_copy_mp3_button"):
+                                        self.retry_copy_mp3_button.grid()
+                            else:
+                                self.status.set(f"已保存 {self.export_chapters_saved} 个分章 MP3。" if self.export_chaptered else
+                                                "MP3 已保存到你选择的位置。")
                         elif self.export_error:
                             self.show_error(self.export_error)
                         else:

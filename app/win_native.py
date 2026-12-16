@@ -54,6 +54,10 @@ class INPUT(C.Structure):
     _fields_ = [("type", W.DWORD), ("data", INPUTUNION)]
 
 
+class DROPFILES(C.Structure):
+    _fields_ = [("pFiles", W.DWORD), ("pt", W.POINT), ("fNC", W.BOOL), ("fWide", W.BOOL)]
+
+
 def api(dll, name, result, *args):
     fn = getattr(dll, name)
     fn.restype = result
@@ -64,6 +68,8 @@ def api(dll, name, result, *args):
 api(K, "GetModuleHandleW", W.HMODULE, W.LPCWSTR)
 api(K, "CreateMutexW", W.HANDLE, C.c_void_p, W.BOOL, W.LPCWSTR)
 api(K, "CloseHandle", W.BOOL, W.HANDLE)
+api(K, "GlobalAlloc", W.HGLOBAL, W.UINT, C.c_size_t)
+api(K, "GlobalFree", W.HGLOBAL, W.HGLOBAL)
 api(K, "GlobalLock", C.c_void_p, W.HGLOBAL)
 api(K, "GlobalUnlock", W.BOOL, W.HGLOBAL)
 api(U, "RegisterClassW", W.ATOM, C.POINTER(WNDCLASS))
@@ -92,11 +98,14 @@ api(U, "OpenClipboard", W.BOOL, W.HWND)
 api(U, "CloseClipboard", W.BOOL)
 api(U, "EmptyClipboard", W.BOOL)
 api(U, "GetClipboardData", W.HANDLE, W.UINT)
+api(U, "SetClipboardData", W.HANDLE, W.UINT, W.HANDLE)
+api(U, "RegisterClipboardFormatW", W.UINT, W.LPCWSTR)
 api(U, "GetClipboardSequenceNumber", W.DWORD)
 api(U, "IsClipboardFormatAvailable", W.BOOL, W.UINT)
 api(U, "GetAsyncKeyState", W.SHORT, C.c_int)
 api(U, "SendInput", W.UINT, W.UINT, C.POINTER(INPUT), C.c_int)
 api(S, "Shell_NotifyIconW", W.BOOL, W.DWORD, C.POINTER(NOTIFYICONDATA))
+api(S, "DragQueryFileW", W.UINT, W.HANDLE, W.UINT, W.LPWSTR, W.UINT)
 api(U, "LoadImageW", W.HANDLE, W.HINSTANCE, W.LPCWSTR, W.UINT, C.c_int, C.c_int, W.UINT)
 api(U, "DestroyIcon", W.BOOL, W.HICON)
 
@@ -186,6 +195,102 @@ def clear_clipboard_if_unchanged(sequence):
         if not U.EmptyClipboard():
             raise ValueError("朗读已接受，但未能自动清空剪贴板。")
         return True
+    finally:
+        U.CloseClipboard()
+
+
+CF_HDROP = 15
+GHND = 0x0042
+DROPEFFECT_COPY = 1
+
+
+def _alloc_global(payload: bytes):
+    hmem = K.GlobalAlloc(GHND, len(payload))
+    if not hmem:
+        raise C.WinError(C.get_last_error())
+    ptr = K.GlobalLock(hmem)
+    if not ptr:
+        K.GlobalFree(hmem)
+        raise C.WinError(C.get_last_error())
+    try:
+        C.memmove(ptr, payload, len(payload))
+    finally:
+        K.GlobalUnlock(hmem)
+    return hmem
+
+
+def copy_file_to_clipboard(file_path, *, expected_sequence=None, hwnd=None, timeout=0.8):
+    """Copy a real file (CF_HDROP + Preferred DropEffect=COPY) to the Windows clipboard.
+
+    Returns True if copied, False if expected_sequence no longer matches (user copied something else).
+    Raises FileNotFoundError / CopyUnavailable / OSError on failure without leaking HGLOBAL memory.
+    """
+    from pathlib import Path as _Path
+    resolved = _Path(file_path).resolve()
+    if not resolved.is_file():
+        raise FileNotFoundError(f"音频文件不存在：{resolved}")
+
+    # Prepare both clipboard payloads BEFORE opening/emptying the clipboard.
+    header = DROPFILES()
+    header.pFiles = C.sizeof(DROPFILES)
+    header.fWide = 1
+    path_bytes = (str(resolved) + "\0\0").encode("utf-16-le")
+    hdrop_payload = bytes(header) + path_bytes
+    effect_payload = bytes(W.DWORD(DROPEFFECT_COPY))
+    effect_fmt = U.RegisterClipboardFormatW("Preferred DropEffect")
+
+    hdrop = _alloc_global(hdrop_payload)
+    heffect = _alloc_global(effect_payload) if effect_fmt else None
+
+    try:
+        owner = W.HWND(hwnd) if hwnd else None
+        deadline = time.monotonic() + timeout
+        while not U.OpenClipboard(owner):
+            if time.monotonic() >= deadline:
+                raise CopyUnavailable("剪贴板暂时被其他程序占用，请稍后重试。", code="busy")
+            time.sleep(0.015)
+        try:
+            if expected_sequence is not None and U.GetClipboardSequenceNumber() != expected_sequence:
+                return False
+            if not U.EmptyClipboard():
+                raise C.WinError(C.get_last_error())
+            if not U.SetClipboardData(CF_HDROP, hdrop):
+                raise C.WinError(C.get_last_error())
+            hdrop = None  # Ownership transferred to Windows clipboard
+            if effect_fmt and heffect:
+                if U.SetClipboardData(effect_fmt, heffect):
+                    heffect = None  # Ownership transferred to Windows clipboard
+            return True
+        finally:
+            U.CloseClipboard()
+    finally:
+        if hdrop:
+            K.GlobalFree(hdrop)
+        if heffect:
+            K.GlobalFree(heffect)
+
+
+def clipboard_files():
+    """Return a list of file paths currently on the Windows clipboard (CF_HDROP), or []."""
+    if not U.IsClipboardFormatAvailable(CF_HDROP):
+        return []
+    deadline = time.monotonic() + 0.3
+    while not U.OpenClipboard(None):
+        if time.monotonic() >= deadline:
+            return []
+        time.sleep(0.015)
+    try:
+        handle = U.GetClipboardData(CF_HDROP)
+        if not handle:
+            return []
+        count = S.DragQueryFileW(handle, 0xFFFFFFFF, None, 0)
+        paths = []
+        for idx in range(count):
+            length = S.DragQueryFileW(handle, idx, None, 0)
+            buf = C.create_unicode_buffer(length + 1)
+            S.DragQueryFileW(handle, idx, buf, length + 1)
+            paths.append(buf.value)
+        return paths
     finally:
         U.CloseClipboard()
 

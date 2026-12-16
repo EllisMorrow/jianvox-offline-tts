@@ -6,7 +6,7 @@
   <p>一款在 Windows 本地运行的离线划词朗读与 MP3 导出助手。<br />选中文字，即刻聆听 · 自然语音 · 完全离线</p>
 
   <p>
-    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.0.2"><img alt="下载 Windows 客户端 v1.0.2" src="https://img.shields.io/badge/下载_Windows_客户端-v1.0.2-357A70?style=for-the-badge" /></a>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.0.3"><img alt="下载 Windows 客户端 v1.0.3" src="https://img.shields.io/badge/下载_Windows_客户端-v1.0.3-357A70?style=for-the-badge" /></a>
     <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases"><img alt="全部版本 Releases" src="https://img.shields.io/badge/全部版本-Releases-68758A?style=for-the-badge" /></a>
   </p>
   <p>
@@ -23,7 +23,7 @@
     <a href="#界面与主题">界面与主题</a> ·
     <a href="#运行要求">运行要求</a>
   </p>
-  <sub>v1.0.2 为当前预发布版本；v0.9.1 仍为最新稳定版。首次准备需要联网，完成后朗读可完全离线。</sub>
+  <sub>v1.0.3 为当前预发布版本；v0.9.1 仍为最新稳定版。首次准备需要联网，完成后朗读可完全离线。</sub>
 </div>
 
 ## 为什么是聆笺？
@@ -40,13 +40,13 @@
 
 **① 下载客户端 → ② 解压并打开 → ③ 一键准备 → ④ 选中文字，按 F4**
 
-1. 下载 [Windows x64 便携客户端（v1.0.2）](https://github.com/EllisMorrow/jianvox-offline-tts/releases/download/v1.0.2/JianVox-v1.0.2-windows-x64.zip)。约 **33.7 MiB**（35.3 MB），仅为轻量客户端程序，不包含语音模型和大型推理依赖。
+1. 下载 [Windows x64 便携客户端（v1.0.3）](https://github.com/EllisMorrow/jianvox-offline-tts/releases/download/v1.0.3/JianVox-v1.0.3-windows-x64.zip)。约 **33.7 MiB**（35.3 MB），仅为轻量客户端程序，不包含语音模型和大型推理依赖。
 2. 解压整个文件夹，双击 `JianVox.exe`，无需预装 Python、Git、CUDA Toolkit 或 FFmpeg。
 3. 打开左侧 **模型与资源**，在首次准备前选择存储位置及下载源，点击 **一键准备全部资源**。首次需要下载约 **8.05 GB**，并由软件自动准备私有 Python 与推理环境。
 4. 声音准备就绪后，在任意支持文本选择的窗口中选中文字，按 `F4`；也可以在聆笺窗口内直接朗读或导出 MP3。
 
 > [!NOTE]
-> `v1.0.2` 已在本地 NVIDIA GPU 环境中验证离线朗读与导出；全新无 Python 的 Windows 电脑从零开始的完整下载与自动安装尚未实机验证，当前作为预发布版本（Pre-release）提供，`v0.9.1` 仍为最新稳定版。更多说明见 [快速入门](docs/QUICKSTART.md) 与 [验证说明](docs/VALIDATION.md)。
+> `v1.0.3` 已在本地 NVIDIA GPU 环境中验证离线朗读与导出；全新无 Python 的 Windows 电脑从零开始的完整下载与自动安装尚未实机验证，当前作为预发布版本（Pre-release）提供，`v0.9.1` 仍为最新稳定版。更多说明见 [快速入门](docs/QUICKSTART.md) 与 [验证说明](docs/VALIDATION.md)。
 
 ## 主要功能
 
@@ -56,6 +56,7 @@
 | **自然 AI 语音** | 9 种内置音色、自然语言语气描述、24 kHz 流式语音播放。 |
 | **自由控制声音** | 0.75×–1.50× 保持音调变速，0%–150% 音量调节，随时暂停与继续。 |
 | **单篇与分章 MP3** | 将长文转换为可保存的音频文件，并在导出前估算耗时与体积。 |
+| **剪贴板 → MP3** | 复制文字 → 一键生成 MP3 → `Ctrl+V` 粘贴真实音频文件，无需手动保存；生成期间若剪贴板变化不会误覆盖（音频保存在统一数据目录的 `exports/clipboard`，不保存正文历史）。 |
 | **适合笔记阅读** | 可过滤 Markdown 等符号，减少不必要的朗读干扰。 |
 | **本地处理与隐私** | 资源准备完成后无需联网进行语音推理；不上传朗读正文，不保存朗读历史。 |
 | **轻量双入口** | EXE 便携客户端与 Python 源码入口共用数据及推理资源，支持系统托盘后台运行。 |

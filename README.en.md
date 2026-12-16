@@ -6,7 +6,7 @@
   <p>A local, offline AI text-to-speech reader and MP3 exporter for Windows.<br />Select text, press F4, and listen — privately and offline.</p>
 
   <p>
-    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.0.2"><img alt="Download Windows Client v1.0.2" src="https://img.shields.io/badge/Download_Windows_Client-v1.0.2-357A70?style=for-the-badge" /></a>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.0.3"><img alt="Download Windows Client v1.0.3" src="https://img.shields.io/badge/Download_Windows_Client-v1.0.3-357A70?style=for-the-badge" /></a>
     <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases"><img alt="All Releases" src="https://img.shields.io/badge/All_Releases-GitHub-68758A?style=for-the-badge" /></a>
   </p>
   <p>
@@ -23,7 +23,7 @@
     <a href="#interface--themes">Interface &amp; Themes</a> ·
     <a href="#requirements">Requirements</a>
   </p>
-  <sub>v1.0.2 is the current pre-release; v0.9.1 remains the latest stable release. Internet is required for initial setup; speech synthesis runs completely offline afterward.</sub>
+  <sub>v1.0.3 is the current pre-release; v0.9.1 remains the latest stable release. Internet is required for initial setup; speech synthesis runs completely offline afterward.</sub>
 </div>
 
 ## Why JianVox?
@@ -40,13 +40,13 @@ When going through long articles, study notes, or documents, you shouldn't have 
 
 **① Download → ② Unzip & Open → ③ One-Click Setup → ④ Select Text & Press F4**
 
-1. Download the [Windows x64 portable client (v1.0.2)](https://github.com/EllisMorrow/jianvox-offline-tts/releases/download/v1.0.2/JianVox-v1.0.2-windows-x64.zip) (~**33.7 MiB** / 35.3 MB — lightweight app only; does not bundle the model or PyTorch).
+1. Download the [Windows x64 portable client (v1.0.3)](https://github.com/EllisMorrow/jianvox-offline-tts/releases/download/v1.0.3/JianVox-v1.0.3-windows-x64.zip) (~**33.7 MiB** / 35.3 MB — lightweight app only; does not bundle the model or PyTorch).
 2. Extract the folder and launch `JianVox.exe`. No pre-installed Python, Git, CUDA Toolkit, or FFmpeg is required.
 3. Open **模型与资源 (Models & Resources)** in the sidebar, choose your data directory and download source, and click **一键准备全部资源 (Prepare All Resources)**. Initial setup downloads ~**8.05 GB**, verifies SHA-256 hashes, and installs a private Python 3.12.10 runtime and offline dependencies.
 4. Once ready, select text in any desktop app and press `F4`, or paste text directly into JianVox to listen or export MP3.
 
 > [!NOTE]
-> `v1.0.2` has been verified for local NVIDIA GPU synthesis and MP3 export. Full end-to-end 8.05 GB first-time setup on a clean Windows PC without Python has not yet been validated on bare metal; `v1.0.2` is therefore published as a **Pre-release** while `v0.9.1` remains the latest stable release. See [Validation](docs/VALIDATION.md) for details.
+> `v1.0.3` has been verified for local NVIDIA GPU synthesis and MP3 export. Full end-to-end 8.05 GB first-time setup on a clean Windows PC without Python has not yet been validated on bare metal; `v1.0.3` is therefore published as a **Pre-release** while `v0.9.1` remains the latest stable release. See [Validation](docs/VALIDATION.md) for details.
 
 ## Features
 
@@ -56,6 +56,7 @@ When going through long articles, study notes, or documents, you shouldn't have 
 | **Natural Local Voices** | 9 built-in voices, natural-language style instructions, and 24 kHz streaming playback. |
 | **Playback Control** | 0.75×–1.50× pitch-preserving speed, 0%–150% volume, pause/resume, and stop. |
 | **MP3 Export** | Export single-file or chapter-split MP3 audio with duration and size estimates. |
+| **Clipboard → MP3** | Copy text → one-click MP3 generation → `Ctrl+V` to paste the real MP3 file directly, with clipboard-change protection (saved under `<data_root>/exports/clipboard`, no text history). |
 | **Markdown-Friendly** | Filters Markdown syntax symbols for cleaner listening of notes and docs. |
 | **Offline & Private** | No cloud inference after setup; text stays in memory and no reading history is saved. |
 | **Dual Entry & Tray** | Portable `JianVox.exe` and `python main.py` share one unified data directory and support system tray background mode. |

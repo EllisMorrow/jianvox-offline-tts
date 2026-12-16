@@ -84,6 +84,7 @@ class ReaderUI:
                 widget.configure(**updates)
         self.brand_mark.configure(image=icon("headphones", colors["ACCENT"], 25))
         self.app.clipboard_button.configure(image=icon("clipboard", colors["MUTED"], 16))
+        self.app.clipboard_mp3_button.configure(image=icon("clipboard_mp3", colors["ACCENT"], 16))
         self.app.export_button.configure(image=icon("export", colors["ACCENT"], 16))
         self.empty_art.configure(image=icon("read", colors["ACCENT"], 40))
         self.refresh_palette_cards()
@@ -227,8 +228,12 @@ class ReaderUI:
         app.dot.grid(row=1, column=0, sticky="nw", padx=(0, 8))
         self.status_label = self.label(self.status_area, textvariable=app.status, size=11, color=MUTED, wraplength=560)
         self.status_label.grid(row=1, column=1, sticky="ew")
+        app.retry_copy_mp3_button = self.button(self.status_area, "复制 MP3", app.retry_copy_clipboard_mp3,
+                                                role="quiet", width=78, height=26)
+        app.retry_copy_mp3_button.grid(row=1, column=2, sticky="ne", padx=(8, 0))
+        app.retry_copy_mp3_button.grid_remove()
         self.offline_label = self.label(self.status_area, f"● 完全离线  ·  v{VERSION}", 11, color=SUCCESS)
-        self.offline_label.grid(row=1, column=2, sticky="ne", padx=(12, 0))
+        self.offline_label.grid(row=1, column=3, sticky="ne", padx=(12, 0))
         self.status_area.bind("<Configure>", self.layout_status)
         self.show_page("朗读")
 
@@ -311,7 +316,7 @@ class ReaderUI:
                              image=icon({"朗读": "read", "快捷键": "keys", "模型与资源": "export", "设置": "settings"}[label], ink))
 
     def show_export_progress(self):
-        self.app.export_progress.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        self.app.export_progress.grid(row=0, column=0, columnspan=4, sticky="ew", pady=(0, 8))
 
     def hide_export_progress(self):
         self.app.export_progress.grid_remove()
@@ -425,7 +430,13 @@ class ReaderUI:
         app.stop_button.pack(side="left", padx=(0, 8))
         app.clipboard_button = self.button(self.playback_actions, "朗读剪贴板", app.read_clipboard,
                                            image=icon("clipboard", self.colors["MUTED"], 16), width=126)
-        app.clipboard_button.pack(side="left")
+        app.clipboard_button.pack(side="left", padx=(0, 8))
+        app.clipboard_mp3_button = self.button(self.playback_actions, "剪贴板 → MP3", app.clipboard_to_mp3,
+                                               image=icon("clipboard_mp3", self.colors["ACCENT"], 16), width=136)
+        app.clipboard_mp3_button.pack(side="left")
+        self.clipboard_mp3_tooltip = Tooltip(app.clipboard_mp3_button,
+            "将剪贴板中的文字转换为 MP3 音频文件，生成完成后自动复制文件到剪贴板，无需手动保存。\n"
+            "音频保存在统一数据目录的 exports/clipboard 中，退出程序后仍可粘贴。")
         app.export_mode_menu = self.themed(ctk.CTkOptionMenu, self.export_actions, variable=app.export_mode,
             values=["单个 MP3", "分章 MP3"], command=app.change_export_mode, width=104, height=36, corner_radius=10,
             fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER,
@@ -466,7 +477,7 @@ class ReaderUI:
 
     def layout_toolbar(self, _event=None):
         width = self.app.action_bar._reverse_widget_scaling(self.app.action_bar.winfo_width())
-        mode = "wide" if width >= 830 else "stacked"
+        mode = "wide" if width >= 980 else "stacked"
         if mode == self._toolbar_mode:
             return
         self._toolbar_mode = mode
