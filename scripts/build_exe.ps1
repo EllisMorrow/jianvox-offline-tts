@@ -10,7 +10,6 @@ $py = if (Test-Path ".build_venv\Scripts\pyinstaller.exe") { ".build_venv\Script
     --add-data "app\worker_entry.py;app" `
     --add-data "scripts\download_manifest.json;scripts" `
     --add-data "scripts\download_tts.py;scripts" `
-    --add-data "scripts\setup_offline.py;scripts" `
     --add-data "scripts\requirements-offline.txt;scripts" `
     --collect-all customtkinter `
     --collect-all sounddevice `

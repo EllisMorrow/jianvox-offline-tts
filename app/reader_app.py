@@ -908,7 +908,7 @@ class App:
 
     def exit(self):
         self.closed = True
-        if self.res_cancel is not None:
+        if getattr(self, "res_cancel", None) is not None:
             self.res_cancel.set()
         self.save_playback()
         if self.reader:
