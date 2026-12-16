@@ -46,7 +46,7 @@ When going through long articles, study notes, or documents, you shouldn't have 
 4. Once ready, select text in any desktop app and press `F4`, or paste text directly into JianVox to listen or export MP3.
 
 > [!NOTE]
-> `v1.0.2` has been verified for local GPU synthesis on RTX 3060 12 GB. Full end-to-end 8.05 GB first-time setup on a clean Windows PC without Python has not yet been validated on bare metal; `v1.0.2` is therefore published as a **Pre-release** while `v0.9.1` remains the latest stable release.
+> `v1.0.2` has been verified for local NVIDIA GPU synthesis and MP3 export. Full end-to-end 8.05 GB first-time setup on a clean Windows PC without Python has not yet been validated on bare metal; `v1.0.2` is therefore published as a **Pre-release** while `v0.9.1` remains the latest stable release. See [Validation](docs/VALIDATION.md) for details.
 
 ## Features
 
@@ -92,15 +92,17 @@ When going through long articles, study notes, or documents, you shouldn't have 
 
 | Item | Requirement & Notes |
 | :--- | :--- |
-| OS | Windows 10 / 11 (64-bit) |
-| GPU | NVIDIA GPU & driver supporting BF16 and CUDA 12.8 |
-| Verified Hardware | RTX 3060 12 GB, 32 GB RAM |
-| VRAM Guidance | 8 GB+ recommended; minimum threshold not yet formally verified |
-| Portable Client | ~33.7 MiB (35.3 MB) |
-| Initial Resource Download | ~8.05 GB |
-| Disk Space | 18–25 GB recommended (download cache can be cleaned after setup) |
+| OS | Windows 10 / 11, x64 |
+| GPU & Driver | NVIDIA GPU supporting BF16 with a driver compatible with PyTorch CUDA 12.8 (Ampere or newer recommended as reference) |
+| VRAM (Recommended) | 8 GB+ recommended; minimum usable VRAM threshold has not been formally verified |
+| System RAM (Recommended) | 16 GB+ recommended; minimum usable RAM threshold has not been formally verified |
+| Download Size | Portable client ~33.7 MiB (35.3 MB); initial setup downloads 117 files totaling ~8.05 GB (8,046,828,160 bytes) |
+| Disk Space | Setup checks for at least 18 GiB free space; 18–25 GiB recommended (download cache can be cleaned after installation) |
+| Network & Audio | Internet required for initial setup and optional update checks; offline afterward. Standard audio output device required |
 
-CPU, AMD, and Intel GPUs are not currently supported. Default data root is `%LOCALAPPDATA%\JianVox` (configurable before initial setup; automated cross-disk migration of an existing environment is not yet fully verified on bare metal).
+With the portable Windows client, you do **not** need to pre-install Python, PyTorch, the Qwen3-TTS model, Git, CUDA Toolkit, FFmpeg, or other Python dependencies — only Windows and a compatible NVIDIA driver.
+
+CPU-only, AMD GPU, and Intel GPU inference are not currently supported. Default data root is `%LOCALAPPDATA%\JianVox` (configurable before initial setup; automated cross-disk migration of an existing environment is not yet fully verified on bare metal).
 
 <details>
 <summary><strong>Technical & Developer Information</strong></summary>

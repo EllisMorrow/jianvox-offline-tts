@@ -1,5 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-<rect x="8" y="8" width="240" height="240" rx="58" fill="#6256D9"/>
-<g fill="#FFFFFF"><rect x="58" y="95" width="28" height="66" rx="14"/>
-<rect x="114" y="57" width="28" height="142" rx="14"/>
-<rect x="170" y="78" width="28" height="100" rx="14"/></g></svg>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#2F7D75"/>
+  <!-- Minimal open book -->
+  <polygon points="46,206 76,188 126,196 126,224 74,218 46,228" fill="#F7F0DF" stroke="#1E3F39" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="128,196 178,188 210,206 210,228 180,218 128,224" fill="#F7F0DF" stroke="#1E3F39" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="156,208 174,208 174,236 165,228 156,236" fill="#F2BF38" stroke="#1E3F39" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Headband -->
+  <path d="M84,92 A44,44 0 0,1 160,92" fill="none" stroke="#1E3F39" stroke-width="22" stroke-linecap="round"/>
+  <path d="M84,92 A44,44 0 0,1 160,92" fill="none" stroke="#A8DA7C" stroke-width="10" stroke-linecap="round"/>
+  <!-- Origami wing & body -->
+  <polygon points="34,82 104,108 82,144 48,118" fill="#A8DA7C" stroke="#1E3F39" stroke-width="9" stroke-linejoin="round"/>
+  <polygon points="74,112 112,62 162,68 180,112 156,162 68,182 92,146 56,126" fill="#F7F0DF" stroke="#1E3F39" stroke-width="9" stroke-linejoin="round"/>
+  <polygon points="110,134 172,128 154,160 78,174" fill="#EAD9B7"/>
+  <circle cx="137" cy="115" r="11" fill="#F2B082"/>
+  <path d="M138,96 A12,12 0 0,1 158,96" fill="none" stroke="#1E3F39" stroke-width="7" stroke-linecap="round"/>
+  <!-- Open amber beak -->
+  <polygon points="168,92 208,86 188,110 204,130 168,124" fill="#F2BF38" stroke="#C87D18" stroke-width="6" stroke-linejoin="round"/>
+  <!-- Headphones earcup -->
+  <circle cx="98" cy="108" r="26" fill="#A8DA7C" stroke="#1E3F39" stroke-width="9"/>
+  <circle cx="98" cy="108" r="14" fill="#62B372"/>
+  <circle cx="97" cy="103" r="5" fill="#F7F0DF"/>
+  <!-- Sound rays -->
+  <polygon points="208,78 226,56 234,66 214,84" fill="#F2BF38"/>
+  <polygon points="212,98 238,90 238,104 212,106" fill="#F2BF38"/>
+  <polygon points="210,118 236,124 230,136 208,126" fill="#F2BF38"/>
+</svg>
