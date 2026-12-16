@@ -1,35 +1,88 @@
-"""Five complete palettes, with independent light/dark appearance preferences."""
+"""Fourteen classic reading palettes ordered around the hue wheel, each with light & dark modes."""
 
-PALETTE_LABELS = {"lavender": "鸢尾紫", "ocean": "海洋蓝", "forest": "森林绿",
-                  "sepia": "暖纸棕", "graphite": "石墨灰"}
+PALETTE_LABELS = {
+    "cinnabar": "朱砂红",
+    "terracotta": "赤陶橙",
+    "sepia": "暖纸棕",
+    "amber": "琥珀金",
+    "olive": "橄榄绿",
+    "forest": "森林绿",
+    "jade": "翡翠青",
+    "celadon": "青瓷色",
+    "ocean": "海洋蓝",
+    "indigo": "靛青蓝",
+    "lavender": "鸢尾紫",
+    "rose": "玫瑰紫",
+    "graphite": "石墨灰",
+    "monochrome": "经典黑白",
+}
 PALETTE_CHOICES = {label: name for name, label in PALETTE_LABELS.items()}
 
 PALETTES = {
-    "lavender": {
-        "BG": ("#F9F7FD", "#1C1928"), "PANEL": ("#FFFFFF", "#272232"),
-        "INK": ("#332B49", "#F2EDF9"), "MUTED": ("#6D607E", "#BEB2D0"),
-        "ACCENT": ("#6D46B8", "#C0A9FF"), "HOVER": ("#6543B1", "#D5C1FF"),
-        "BORDER": ("#DDD2EF", "#4A3D61"), "SIDEBAR": ("#F0EAF9", "#241F33"),
-        "SELECTED": ("#E5D9F7", "#403153"), "FIELD": ("#FBF9FE", "#211D2D"),
-        "CONTROL": ("#F1EBFA", "#352C46"), "CONTROL_BUTTON": ("#E6DDF5", "#49395F"),
-        "CONTROL_HOVER": ("#DACBED", "#5B4775"), "QUIET_HOVER": ("#E8DDF6", "#3C304E"),
-        "SECONDARY_HOVER": ("#F3ECFC", "#3B304B"), "DISABLED": ("#9A8FAA", "#9386A7"),
-        "TRACK": ("#DDD3EC", "#4A3D60"), "SCROLLBAR": ("#DACFEA", "#514262"),
-        "SCROLLBAR_HOVER": ("#C3AEDF", "#6C5782"), "PRIMARY_FILL": ("#7754C3", "#805EBB"),
-        "PRIMARY_HOVER": ("#6543B1", "#845FC1"), "SUCCESS": ("#327762", "#8BD0B4"),
+    "cinnabar": {
+        "BG": ("#FCF6F4", "#251C1B"), "PANEL": ("#FFFFFF", "#332625"),
+        "INK": ("#472724", "#F7ECEA"), "MUTED": ("#7A5652", "#CCAFA9"),
+        "ACCENT": ("#9A3E34", "#F0A298"), "HOVER": ("#8E352C", "#F6BCB4"),
+        "BORDER": ("#EBD5D1", "#5C403D"), "SIDEBAR": ("#F5E9E6", "#2D2220"),
+        "SELECTED": ("#EEDAD6", "#563835"), "FIELD": ("#FFFAF9", "#2A201F"),
+        "CONTROL": ("#F6EBE8", "#41302E"), "CONTROL_BUTTON": ("#ECD9D5", "#573E3B"),
+        "CONTROL_HOVER": ("#E0C5BF", "#6D4E4A"), "QUIET_HOVER": ("#F0DFDC", "#493533"),
+        "SECONDARY_HOVER": ("#FAF0EE", "#463331"), "DISABLED": ("#A88E8A", "#9B7F7B"),
+        "TRACK": ("#E8D4D0", "#5A403D"), "SCROLLBAR": ("#DEC5C0", "#654744"),
+        "SCROLLBAR_HOVER": ("#C8A6A0", "#825D59"), "PRIMARY_FILL": ("#A84439", "#A84A40"),
+        "PRIMARY_HOVER": ("#8E352C", "#B8554A"), "SUCCESS": ("#327762", "#8BD0B4"),
     },
-    "ocean": {
-        "BG": ("#F5F9FD", "#151F2B"), "PANEL": ("#FFFFFF", "#202D3C"),
-        "INK": ("#233D54", "#E9F2FA"), "MUTED": ("#596D80", "#AFC1D3"),
-        "ACCENT": ("#28689C", "#8DC5F4"), "HOVER": ("#1F5686", "#ADD8FC"),
-        "BORDER": ("#CEDFEB", "#3A5168"), "SIDEBAR": ("#E8F1F8", "#1B2837"),
-        "SELECTED": ("#D7E8F6", "#2A4862"), "FIELD": ("#FAFCFF", "#192533"),
-        "CONTROL": ("#EAF3FA", "#293B4F"), "CONTROL_BUTTON": ("#D9E8F5", "#35506B"),
-        "CONTROL_HOVER": ("#C5DAEC", "#456885"), "QUIET_HOVER": ("#DCEBF7", "#2B4259"),
-        "SECONDARY_HOVER": ("#F0F6FC", "#2C4056"), "DISABLED": ("#8A9AAA", "#7D93AB"),
-        "TRACK": ("#D3E2ED", "#3C546E"), "SCROLLBAR": ("#C6D7E6", "#44617E"),
-        "SCROLLBAR_HOVER": ("#A9C3D8", "#5A7B9B"), "PRIMARY_FILL": ("#28689C", "#306A9B"),
-        "PRIMARY_HOVER": ("#1F5686", "#3375AB"), "SUCCESS": ("#327762", "#8BD0B4"),
+    "terracotta": {
+        "BG": ("#FBF7F3", "#282019"), "PANEL": ("#FFFFFF", "#362C23"),
+        "INK": ("#4A3122", "#F7EFE7"), "MUTED": ("#7B5D4A", "#CCB6A5"),
+        "ACCENT": ("#8B4B2A", "#E9B18C"), "HOVER": ("#8C4825", "#F2C6A8"),
+        "BORDER": ("#EAD9CB", "#5D4939"), "SIDEBAR": ("#F4EAE1", "#30261E"),
+        "SELECTED": ("#EDDCCE", "#594331"), "FIELD": ("#FFFBF7", "#2D241C"),
+        "CONTROL": ("#F5ECE4", "#44362B"), "CONTROL_BUTTON": ("#EADBD0", "#5B4737"),
+        "CONTROL_HOVER": ("#DEC8B8", "#725946"), "QUIET_HOVER": ("#EFE2D7", "#4C3C2F"),
+        "SECONDARY_HOVER": ("#FAF2EB", "#49392D"), "DISABLED": ("#A79282", "#9B8675"),
+        "TRACK": ("#E6D6C8", "#5C4838"), "SCROLLBAR": ("#DBC8B8", "#67513F"),
+        "SCROLLBAR_HOVER": ("#C5AC98", "#846953"), "PRIMARY_FILL": ("#A65A32", "#A35D37"),
+        "PRIMARY_HOVER": ("#8C4825", "#A45F3A"), "SUCCESS": ("#327762", "#8BD0B4"),
+    },
+    "sepia": {
+        "BG": ("#FBF8F0", "#252119"), "PANEL": ("#FFFEFA", "#342E23"),
+        "INK": ("#493B2C", "#F5EDDE"), "MUTED": ("#73624D", "#C8B89E"),
+        "ACCENT": ("#7C5836", "#DABA8F"), "HOVER": ("#6F4D2D", "#EDD1AC"),
+        "BORDER": ("#E6DAC4", "#5B4D37"), "SIDEBAR": ("#F1EADA", "#2D271D"),
+        "SELECTED": ("#EADBC1", "#59472E"), "FIELD": ("#FFFCF5", "#2B251B"),
+        "CONTROL": ("#F5EDDD", "#433829"), "CONTROL_BUTTON": ("#EADDC6", "#5D4A30"),
+        "CONTROL_HOVER": ("#DCC7A8", "#765E3D"), "QUIET_HOVER": ("#EDE1CB", "#4C3D29"),
+        "SECONDARY_HOVER": ("#FAF3E5", "#483B28"), "DISABLED": ("#A3947D", "#A18D70"),
+        "TRACK": ("#E3D7C1", "#635137"), "SCROLLBAR": ("#D9CAB1", "#6B583C"),
+        "SCROLLBAR_HOVER": ("#BFA98B", "#8A7250"), "PRIMARY_FILL": ("#87603B", "#906F44"),
+        "PRIMARY_HOVER": ("#6F4D2D", "#946C3D"), "SUCCESS": ("#4D7253", "#A6C99A"),
+    },
+    "amber": {
+        "BG": ("#FCFAEF", "#262318"), "PANEL": ("#FFFFFA", "#343021"),
+        "INK": ("#463C1F", "#F6F1DF"), "MUTED": ("#726541", "#C7BD9B"),
+        "ACCENT": ("#7E5F00", "#E6C66F"), "HOVER": ("#705400", "#F1D78D"),
+        "BORDER": ("#E8E0C0", "#5A5233"), "SIDEBAR": ("#F3EED8", "#2E2A1D"),
+        "SELECTED": ("#ECE3C2", "#554B2B"), "FIELD": ("#FFFDF5", "#2B281B"),
+        "CONTROL": ("#F5F0DC", "#423D29"), "CONTROL_BUTTON": ("#EBE2C4", "#595135"),
+        "CONTROL_HOVER": ("#DDD1A8", "#706542"), "QUIET_HOVER": ("#EEE7CC", "#4A432D"),
+        "SECONDARY_HOVER": ("#FAF6E6", "#46402B"), "DISABLED": ("#A39A7A", "#9A9070"),
+        "TRACK": ("#E5DDBF", "#5E5536"), "SCROLLBAR": ("#DAD0AE", "#675D3B"),
+        "SCROLLBAR_HOVER": ("#C2B488", "#84774D"), "PRIMARY_FILL": ("#896800", "#91700B"),
+        "PRIMARY_HOVER": ("#705400", "#88690E"), "SUCCESS": ("#3D7552", "#95CFA4"),
+    },
+    "olive": {
+        "BG": ("#F7F8F1", "#22251B"), "PANEL": ("#FFFFFF", "#2F3326"),
+        "INK": ("#343C24", "#EFF3E5"), "MUTED": ("#626D4D", "#BDC7A7"),
+        "ACCENT": ("#57672D", "#C0D58E"), "HOVER": ("#536328", "#D4E5AA"),
+        "BORDER": ("#DCE2CB", "#4C543A"), "SIDEBAR": ("#EDF0E2", "#292D20"),
+        "SELECTED": ("#E1E7CE", "#454F32"), "FIELD": ("#FBFDF7", "#272A1F"),
+        "CONTROL": ("#EFF3E4", "#3A402E"), "CONTROL_BUTTON": ("#E2E8D1", "#4D563B"),
+        "CONTROL_HOVER": ("#D1DAB8", "#616D4A"), "QUIET_HOVER": ("#E6ECD7", "#404832"),
+        "SECONDARY_HOVER": ("#F3F6EA", "#3D442F"), "DISABLED": ("#959E82", "#8E997A"),
+        "TRACK": ("#DCE2CC", "#50593D"), "SCROLLBAR": ("#CFD7BC", "#586243"),
+        "SCROLLBAR_HOVER": ("#B5C29B", "#727F57"), "PRIMARY_FILL": ("#687A36", "#6B7D39"),
+        "PRIMARY_HOVER": ("#536328", "#647436"), "SUCCESS": ("#327762", "#8BD0B4"),
     },
     "forest": {
         "BG": ("#F6FAF7", "#18221D"), "PANEL": ("#FFFFFF", "#25332B"),
@@ -44,18 +97,83 @@ PALETTES = {
         "SCROLLBAR_HOVER": ("#AECDB6", "#62896D"), "PRIMARY_FILL": ("#337654", "#367252"),
         "PRIMARY_HOVER": ("#255F44", "#3C7B59"), "SUCCESS": ("#327762", "#8BD0B4"),
     },
-    "sepia": {
-        "BG": ("#FBF8F0", "#252119"), "PANEL": ("#FFFEFA", "#342E23"),
-        "INK": ("#493B2C", "#F5EDDE"), "MUTED": ("#73624D", "#C8B89E"),
-        "ACCENT": ("#7E5633", "#DABA8F"), "HOVER": ("#6F4D2D", "#EDD1AC"),
-        "BORDER": ("#E6DAC4", "#5B4D37"), "SIDEBAR": ("#F1EADA", "#2D271D"),
-        "SELECTED": ("#EADBC1", "#59472E"), "FIELD": ("#FFFCF5", "#2B251B"),
-        "CONTROL": ("#F5EDDD", "#433829"), "CONTROL_BUTTON": ("#EADDC6", "#5D4A30"),
-        "CONTROL_HOVER": ("#DCC7A8", "#765E3D"), "QUIET_HOVER": ("#EDE1CB", "#4C3D29"),
-        "SECONDARY_HOVER": ("#FAF3E5", "#483B28"), "DISABLED": ("#A3947D", "#A18D70"),
-        "TRACK": ("#E3D7C1", "#635137"), "SCROLLBAR": ("#D9CAB1", "#6B583C"),
-        "SCROLLBAR_HOVER": ("#BFA98B", "#8A7250"), "PRIMARY_FILL": ("#87603B", "#906F44"),
-        "PRIMARY_HOVER": ("#6F4D2D", "#946C3D"), "SUCCESS": ("#4D7253", "#A6C99A"),
+    "jade": {
+        "BG": ("#F2FAF7", "#152622"), "PANEL": ("#FFFFFF", "#203630"),
+        "INK": ("#1E3E37", "#E7F5F1"), "MUTED": ("#52736B", "#A9C9C1"),
+        "ACCENT": ("#1D6958", "#81D3BF"), "HOVER": ("#1A6655", "#A4E5D5"),
+        "BORDER": ("#CBE3DC", "#375C53"), "SIDEBAR": ("#E5F3EE", "#1B2E29"),
+        "SELECTED": ("#D4ECE5", "#2B5349"), "FIELD": ("#F9FDFB", "#192C27"),
+        "CONTROL": ("#E7F4F0", "#27423B"), "CONTROL_BUTTON": ("#D5EAE3", "#355950"),
+        "CONTROL_HOVER": ("#BEDED4", "#457267"), "QUIET_HOVER": ("#DAEFE8", "#2C4B43"),
+        "SECONDARY_HOVER": ("#EEF8F5", "#29463E"), "DISABLED": ("#84A199", "#7B9B93"),
+        "TRACK": ("#CFE6DF", "#3C6258"), "SCROLLBAR": ("#C0DDD4", "#446D62"),
+        "SCROLLBAR_HOVER": ("#A0C9BC", "#5B8D80"), "PRIMARY_FILL": ("#237D69", "#287C69"),
+        "PRIMARY_HOVER": ("#1A6655", "#2B7F6C"), "SUCCESS": ("#2D7B63", "#8BD0B4"),
+    },
+    "celadon": {
+        "BG": ("#F2F8F8", "#19282B"), "PANEL": ("#FFFFFF", "#24373B"),
+        "INK": ("#223D42", "#E8F3F5"), "MUTED": ("#567075", "#AEC4C8"),
+        "ACCENT": ("#2B676F", "#9AD0D5"), "HOVER": ("#28636B", "#B7E2E6"),
+        "BORDER": ("#CEE0E3", "#3D595F"), "SIDEBAR": ("#E6F0F2", "#1F3034"),
+        "SELECTED": ("#D5E7EA", "#315157"), "FIELD": ("#F9FCFC", "#1D2E32"),
+        "CONTROL": ("#E8F2F4", "#2B4247"), "CONTROL_BUTTON": ("#D7E7EA", "#3B585E"),
+        "CONTROL_HOVER": ("#C2D9DD", "#4C7077"), "QUIET_HOVER": ("#DCECEF", "#304B50"),
+        "SECONDARY_HOVER": ("#EEF6F7", "#2D464B"), "DISABLED": ("#889EA2", "#81999E"),
+        "TRACK": ("#D1E2E5", "#415F65"), "SCROLLBAR": ("#C2D7DB", "#496970"),
+        "SCROLLBAR_HOVER": ("#A3C1C7", "#618991"), "PRIMARY_FILL": ("#347A84", "#367A83"),
+        "PRIMARY_HOVER": ("#28636B", "#397E87"), "SUCCESS": ("#327762", "#8BD0B4"),
+    },
+    "ocean": {
+        "BG": ("#F5F9FD", "#151F2B"), "PANEL": ("#FFFFFF", "#202D3C"),
+        "INK": ("#233D54", "#E9F2FA"), "MUTED": ("#596D80", "#AFC1D3"),
+        "ACCENT": ("#28689C", "#8DC5F4"), "HOVER": ("#1F5686", "#ADD8FC"),
+        "BORDER": ("#CEDFEB", "#3A5168"), "SIDEBAR": ("#E8F1F8", "#1B2837"),
+        "SELECTED": ("#D7E8F6", "#2A4862"), "FIELD": ("#FAFCFF", "#192533"),
+        "CONTROL": ("#EAF3FA", "#293B4F"), "CONTROL_BUTTON": ("#D9E8F5", "#35506B"),
+        "CONTROL_HOVER": ("#C5DAEC", "#456885"), "QUIET_HOVER": ("#DCEBF7", "#2B4259"),
+        "SECONDARY_HOVER": ("#F0F6FC", "#2C4056"), "DISABLED": ("#8A9AAA", "#7D93AB"),
+        "TRACK": ("#D3E2ED", "#3C546E"), "SCROLLBAR": ("#C6D7E6", "#44617E"),
+        "SCROLLBAR_HOVER": ("#A9C3D8", "#5A7B9B"), "PRIMARY_FILL": ("#28689C", "#306A9B"),
+        "PRIMARY_HOVER": ("#1F5686", "#3375AB"), "SUCCESS": ("#327762", "#8BD0B4"),
+    },
+    "indigo": {
+        "BG": ("#F5F6FC", "#1C2034"), "PANEL": ("#FFFFFF", "#272C45"),
+        "INK": ("#282F52", "#ECEEF9"), "MUTED": ("#5C6384", "#B5BBD9"),
+        "ACCENT": ("#4656A6", "#A9B8F5"), "HOVER": ("#36448C", "#C5D0FA"),
+        "BORDER": ("#D4D9EE", "#444C73"), "SIDEBAR": ("#EAEDF8", "#22273E"),
+        "SELECTED": ("#DCE0F4", "#38416B"), "FIELD": ("#FAFBFD", "#20243A"),
+        "CONTROL": ("#ECEFF9", "#313859"), "CONTROL_BUTTON": ("#DDE1F4", "#424B75"),
+        "CONTROL_HOVER": ("#C9D0EC", "#545F91"), "QUIET_HOVER": ("#E1E5F6", "#363E62"),
+        "SECONDARY_HOVER": ("#F1F3FA", "#333A5C"), "DISABLED": ("#8E94AE", "#878EB0"),
+        "TRACK": ("#D6DBEF", "#48517A"), "SCROLLBAR": ("#C8CFE8", "#505A87"),
+        "SCROLLBAR_HOVER": ("#ACB6DC", "#6A76AB"), "PRIMARY_FILL": ("#4656A6", "#4D5DAE"),
+        "PRIMARY_HOVER": ("#36448C", "#5768BD"), "SUCCESS": ("#327762", "#8BD0B4"),
+    },
+    "lavender": {
+        "BG": ("#F9F7FD", "#1C1928"), "PANEL": ("#FFFFFF", "#272232"),
+        "INK": ("#332B49", "#F2EDF9"), "MUTED": ("#6D607E", "#BEB2D0"),
+        "ACCENT": ("#6D46B8", "#C0A9FF"), "HOVER": ("#6543B1", "#D5C1FF"),
+        "BORDER": ("#DDD2EF", "#4A3D61"), "SIDEBAR": ("#F0EAF9", "#241F33"),
+        "SELECTED": ("#E5D9F7", "#403153"), "FIELD": ("#FBF9FE", "#211D2D"),
+        "CONTROL": ("#F1EBFA", "#352C46"), "CONTROL_BUTTON": ("#E6DDF5", "#49395F"),
+        "CONTROL_HOVER": ("#DACBED", "#5B4775"), "QUIET_HOVER": ("#E8DDF6", "#3C304E"),
+        "SECONDARY_HOVER": ("#F3ECFC", "#3B304B"), "DISABLED": ("#9A8FAA", "#9386A7"),
+        "TRACK": ("#DDD3EC", "#4A3D60"), "SCROLLBAR": ("#DACFEA", "#514262"),
+        "SCROLLBAR_HOVER": ("#C3AEDF", "#6C5782"), "PRIMARY_FILL": ("#7754C3", "#805EBB"),
+        "PRIMARY_HOVER": ("#6543B1", "#845FC1"), "SUCCESS": ("#327762", "#8BD0B4"),
+    },
+    "rose": {
+        "BG": ("#FCF5F9", "#291C28"), "PANEL": ("#FFFFFF", "#372736"),
+        "INK": ("#48283F", "#F7ECF4"), "MUTED": ("#7A5870", "#CCAFC3"),
+        "ACCENT": ("#8B4973", "#DEA4CD"), "HOVER": ("#7E3F67", "#ECC0DF"),
+        "BORDER": ("#EBD5E3", "#5D415A"), "SIDEBAR": ("#F5E9F1", "#312230"),
+        "SELECTED": ("#EED9E7", "#573954"), "FIELD": ("#FFFAFD", "#2E202D"),
+        "CONTROL": ("#F6EBF2", "#443142"), "CONTROL_BUTTON": ("#ECD8E5", "#5B4058"),
+        "CONTROL_HOVER": ("#DFC3D5", "#72516F"), "QUIET_HOVER": ("#F0DFEA", "#4B3649"),
+        "SECONDARY_HOVER": ("#FAF0F6", "#483346"), "DISABLED": ("#A88FA0", "#9C8194"),
+        "TRACK": ("#E8D3E1", "#5E425B"), "SCROLLBAR": ("#DEC4D5", "#684965"),
+        "SCROLLBAR_HOVER": ("#C7A4BB", "#866082"), "PRIMARY_FILL": ("#98507E", "#995380"),
+        "PRIMARY_HOVER": ("#7E3F67", "#9A5682"), "SUCCESS": ("#327762", "#8BD0B4"),
     },
     "graphite": {
         "BG": ("#F6F7F9", "#191C21"), "PANEL": ("#FFFFFF", "#252930"),
@@ -70,20 +188,27 @@ PALETTES = {
         "SCROLLBAR_HOVER": ("#AFBDCF", "#687B96"), "PRIMARY_FILL": ("#52657D", "#5B6D86"),
         "PRIMARY_HOVER": ("#3F5269", "#607591"), "SUCCESS": ("#327762", "#8BD0B4"),
     },
+    "monochrome": {
+        "BG": ("#F8F8F8", "#181818"), "PANEL": ("#FFFFFF", "#242424"),
+        "INK": ("#222222", "#F0F0F0"), "MUTED": ("#5E5E5E", "#B6B6B6"),
+        "ACCENT": ("#333333", "#DDDDDD"), "HOVER": ("#1A1A1A", "#F2F2F2"),
+        "BORDER": ("#DCDCDC", "#424242"), "SIDEBAR": ("#EFEFEF", "#1F1F1F"),
+        "SELECTED": ("#E2E2E2", "#3A3A3A"), "FIELD": ("#FCFCFC", "#1D1D1D"),
+        "CONTROL": ("#F0F0F0", "#303030"), "CONTROL_BUTTON": ("#E2E2E2", "#424242"),
+        "CONTROL_HOVER": ("#D2D2D2", "#555555"), "QUIET_HOVER": ("#E6E6E6", "#353535"),
+        "SECONDARY_HOVER": ("#F2F2F2", "#323232"), "DISABLED": ("#949494", "#8A8A8A"),
+        "TRACK": ("#DCDCDC", "#464646"), "SCROLLBAR": ("#CFCFCF", "#505050"),
+        "SCROLLBAR_HOVER": ("#B5B5B5", "#6A6A6A"), "PRIMARY_FILL": ("#333333", "#525252"),
+        "PRIMARY_HOVER": ("#1A1A1A", "#636363"), "SUCCESS": ("#327762", "#8BD0B4"),
+    },
 }
 
-# Halo, paper, outline, headphones, shadow and small accent for each mode.
 ARTWORK_COLORS = {
-    "lavender": (("#F2ECFB", "#FFFFFF", "#79638F", "#9473D2", "#E1D3F4", "#C8E6DA"),
-                 ("#342A47", "#30283F", "#C4AEDF", "#B99CE9", "#4A385F", "#7EBAA7")),
-    "ocean": (("#E9F2FA", "#FFFFFF", "#5D7E9B", "#6FA2CD", "#CFDFEE", "#BEDFD8"),
-              ("#2B3F56", "#26374A", "#A5BED6", "#8DC5F4", "#3F5873", "#7EBAAF")),
-    "forest": (("#EAF4EC", "#FFFFFF", "#6D8A73", "#77A181", "#D2E5D6", "#C2DFD2"),
-               ("#2F4537", "#2A3A2F", "#ABC8B1", "#9FD5B2", "#45604D", "#8BC6A9")),
-    "sepia": (("#F4EBD9", "#FFFEFA", "#9A8060", "#B49364", "#E8D8BC", "#CCD7B8"),
-              ("#463A29", "#3B3124", "#CBB18C", "#DABA8F", "#614E33", "#A8BC91")),
-    "graphite": (("#EDF1F6", "#FFFFFF", "#7B8BA2", "#8D9FB8", "#D9E1EC", "#C5DED7"),
-                 ("#343D4D", "#2E3440", "#B1C2D9", "#B9C9DF", "#48566D", "#8FBEAF")),
+    name: (
+        (p["SIDEBAR"][0], p["PANEL"][0], p["MUTED"][0], p["ACCENT"][0], p["BORDER"][0], "#C5DED7"),
+        (p["SELECTED"][1], p["PANEL"][1], p["MUTED"][1], p["ACCENT"][1], p["BORDER"][1], "#8BC6A9"),
+    )
+    for name, p in PALETTES.items()
 }
 
 
@@ -93,13 +218,11 @@ def get_palette(name):
     return PALETTES[name]
 
 
-class ThemeColor(tuple):
-    """A CTk-compatible color pair carrying its semantic role at construction.
+def get_artwork_colors(name):
+    return ARTWORK_COLORS.get(name, ARTWORK_COLORS["lavender"])
 
-    ReaderUI records these roles before resolving the widget arguments. Live
-    changes then configure colors only, without rebuilding text or task state.
-    """
-    def __new__(cls, role):
-        value = super().__new__(cls, PALETTES["lavender"][role])
-        value.role = role
-        return value
+
+class ThemeColor:
+    """Semantic color placeholder resolved against the active palette."""
+    def __init__(self, role):
+        self.role = role

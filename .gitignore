@@ -7,6 +7,12 @@ runtime/
 模型/
 安装包/
 dist/
+build/
+.build_venv/
+.pytest_cache/
+*.spec
+*.sha256
+00_用途与使用说明.md
 __pycache__/
 *.py[cod]
 *.log

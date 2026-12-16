@@ -20,7 +20,7 @@ def contrast(first, second):
 
 class PaletteTests(unittest.TestCase):
     def test_five_complete_palettes_have_real_light_and_dark_colors(self):
-        self.assertEqual(len(PALETTES), 5)
+        self.assertEqual(len(PALETTES), 14)
         self.assertEqual(set(PALETTES), set(PALETTE_LABELS))
         self.assertEqual(set(PALETTES), set(ARTWORK_COLORS))
         roles = set(PALETTES['lavender'])

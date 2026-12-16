@@ -11,7 +11,8 @@ from reader_core import VOICES
 from version import VERSION
 from ui_tooltip import Tooltip
 from ui_artwork import icon
-from ui_themes import ThemeColor, get_palette, PALETTE_CHOICES
+from ui_themes import ThemeColor, get_palette, PALETTES, PALETTE_LABELS, PALETTE_CHOICES
+import resource_manager
 
 BG, PANEL, INK, MUTED, ACCENT, HOVER, BORDER, SIDEBAR, SELECTED, FIELD, CONTROL, \
     CONTROL_BUTTON, CONTROL_HOVER, QUIET_HOVER, SECONDARY_HOVER, DISABLED, TRACK, \
@@ -85,7 +86,20 @@ class ReaderUI:
         self.app.clipboard_button.configure(image=icon("clipboard", colors["MUTED"], 16))
         self.app.export_button.configure(image=icon("export", colors["ACCENT"], 16))
         self.empty_art.configure(image=icon("read", colors["ACCENT"], 40))
+        self.refresh_palette_cards()
         self.update_navigation()
+
+    def refresh_palette_cards(self):
+        if not hasattr(self, "palette_cards"):
+            return
+        is_light = ctk.get_appearance_mode() == "Light"
+        bg = self.colors["FIELD"][0 if is_light else 1]
+        for key, (item, canvas, name_lbl, mark_lbl) in self.palette_cards.items():
+            selected = key == self.palette_name
+            canvas.configure(bg=bg)
+            name_lbl.configure(font=self.font(12, bold=selected))
+            mark_lbl.configure(text="✓" if selected else "")
+            item.configure(border_color=self.colors["ACCENT" if selected else "BORDER"])
 
     def font(self, size=13, bold=False):
         key = (size, bold)
@@ -122,17 +136,23 @@ class ReaderUI:
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
         self.sidebar.grid_columnconfigure(0, weight=1)
-        self.sidebar.grid_rowconfigure(4, weight=1)
+        self.sidebar.grid_rowconfigure(5, weight=1)
         self.brand = self.themed(ctk.CTkFrame, self.sidebar, fg_color="transparent")
         self.brand.grid(row=0, column=0, padx=16, pady=(22, 18), sticky="ew")
         self.brand_mark = self.themed(ctk.CTkLabel, self.brand, text="", image=icon("headphones", self.colors["ACCENT"], 25),
                                       width=42, height=42, fg_color=SELECTED, corner_radius=14)
         self.brand_mark.pack(anchor="w", pady=(0, 10))
-        self.brand_title = self.label(self.brand, "聆笺", 21, True)
-        self.brand_title.pack(anchor="w")
+        brand_row = self.themed(ctk.CTkFrame, self.brand, fg_color="transparent")
+        brand_row.pack(fill="x")
+        self.brand_title = self.label(brand_row, "聆笺", 21, True)
+        self.brand_title.pack(side="left")
+        app.quick_theme_button = self.button(brand_row, "◐", app.toggle_quick_appearance, role="quiet",
+                                             width=30, height=28, corner_radius=8)
+        app.quick_theme_button.pack(side="right")
+        self.quick_theme_tooltip = Tooltip(app.quick_theme_button, "快速切换白天/黑夜模式（开启跟随系统时为自动模式）。")
         self.brand_name = self.label(self.brand, "JianVox", 12, color=MUTED)
         self.brand_name.pack(anchor="w", pady=(2, 0))
-        for row, (name, symbol) in enumerate([("朗读", "read"), ("快捷键", "keys"), ("设置", "settings")], 1):
+        for row, (name, symbol) in enumerate([("朗读", "read"), ("快捷键", "keys"), ("模型与资源", "export"), ("设置", "settings")], 1):
             button = self.button(self.sidebar, name, lambda n=name: self.show_page(n), role="quiet", anchor="w",
                                  image=icon(symbol, self.colors["MUTED"]), width=108, height=40)
             button.grid(row=row, column=0, sticky="ew", padx=10, pady=4)
@@ -147,11 +167,11 @@ class ReaderUI:
         self.sidebar_toggle.place(relx=.5, rely=.5, anchor="center")
         self.sidebar_tooltip = Tooltip(self.sidebar_toggle, "收起或展开左侧导航。")
         app.update_button = self.button(self.sidebar, "检查更新", app.check_updates, role="quiet", width=108, height=34)
-        app.update_button.grid(row=5, column=0, padx=10, pady=3, sticky="ew")
+        app.update_button.grid(row=6, column=0, padx=10, pady=3, sticky="ew")
         app.hide_button = self.button(self.sidebar, "隐藏到托盘", app.hide, role="quiet", width=108, height=34)
-        app.hide_button.grid(row=6, column=0, padx=10, pady=3, sticky="ew")
+        app.hide_button.grid(row=7, column=0, padx=10, pady=3, sticky="ew")
         app.exit_button = self.button(self.sidebar, "退出程序", app.exit, role="quiet", width=108, height=34)
-        app.exit_button.grid(row=7, column=0, padx=10, pady=(3, 16), sticky="ew")
+        app.exit_button.grid(row=8, column=0, padx=10, pady=(3, 16), sticky="ew")
 
         self.workspace = self.themed(ctk.CTkFrame, root, fg_color="transparent", corner_radius=0)
         self.workspace.grid(row=0, column=2, sticky="nsew", padx=(12, 24), pady=(18, 12))
@@ -181,6 +201,7 @@ class ReaderUI:
             self.pages[name] = page
         self.build_reader(self.pages["朗读"])
         self.build_hotkeys(self.pages["快捷键"])
+        self.build_resources(self.pages["模型与资源"])
         self.build_settings(self.pages["设置"])
         for name, page in self.pages.items():
             focus_options = []
@@ -271,8 +292,9 @@ class ReaderUI:
             widget.tk.call(widget._w, "configure", "-takefocus", value)
         self.current_page = name
         self.update_navigation((previous, name))
-        self.title.configure(text={"朗读":"文字朗读", "快捷键":"键盘快捷键", "设置":"偏好设置"}[name])
+        self.title.configure(text={"朗读": "文字朗读", "快捷键": "键盘快捷键", "模型与资源": "模型与资源", "设置": "偏好设置"}[name])
         self.subtitle.configure(text={"朗读": "让文字，自然地成为声音。", "快捷键": "一个按键，随时开始倾听。",
+                                      "模型与资源": "内置下载源、离线环境与旧版资源复用管理。",
                                       "设置": "把聆笺调成你喜欢的样子。"}[name])
         if name != "朗读":
             self.hint_label.grid(row=2)
@@ -286,7 +308,7 @@ class ReaderUI:
             selected = label == self.current_page
             ink = self.colors["ACCENT" if selected else "MUTED"]
             button.configure(fg_color=self.colors["SELECTED"] if selected else "transparent", text_color=ink,
-                             image=icon({"朗读": "read", "快捷键": "keys", "设置": "settings"}[label], ink))
+                             image=icon({"朗读": "read", "快捷键": "keys", "模型与资源": "export", "设置": "settings"}[label], ink))
 
     def show_export_progress(self):
         self.app.export_progress.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
@@ -521,6 +543,60 @@ class ReaderUI:
         self.label(parent, "优先接管会屏蔽其他程序的同一组合；关闭后恢复普通注册方式。", 11,
                    color=MUTED, wraplength=560, justify="left").grid(row=1, column=0, sticky="nw", pady=14)
 
+    def build_resources(self, parent):
+        app = self.app
+        parent.grid_rowconfigure(0, weight=1)
+        panel = self.themed(ctk.CTkScrollableFrame, parent, fg_color="transparent", corner_radius=0,
+                            scrollbar_button_color=SCROLLBAR, scrollbar_button_hover_color=SCROLLBAR_HOVER)
+        panel.grid(row=0, column=0, sticky="nsew")
+        panel.grid_columnconfigure(0, weight=1)
+
+        status_card = self.card(panel)
+        status_card.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        self.label(status_card, "本地模型与推理环境", 14, True).pack(anchor="w", padx=18, pady=(16, 4))
+        self.label(status_card, "引擎：Qwen3-TTS-12Hz-1.7B-CustomVoice（faster-qwen3-tts 0.5.4 · 24 kHz 原版体验）",
+                   11, color=MUTED, wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(0, 6))
+        self.label(status_card, textvariable=app.res_summary, size=12, bold=True, color=INK,
+                   wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(2, 2))
+        self.label(status_card, textvariable=app.res_gpu_info, size=11, color=MUTED,
+                   wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
+        app.res_progress = self.themed(ctk.CTkProgressBar, status_card, height=6, fg_color=TRACK, progress_color=ACCENT)
+        app.res_progress.set(0)
+        app.res_progress.pack(fill="x", padx=18, pady=(0, 6))
+        self.label(status_card, textvariable=app.res_detail, size=11, color=MUTED,
+                   wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(0, 12))
+        btn_row = self.themed(ctk.CTkFrame, status_card, fg_color="transparent")
+        btn_row.pack(anchor="w", padx=18, pady=(0, 16))
+        app.res_prepare_btn = self.button(btn_row, "一键准备 / 校验资源", app.start_prepare_resources, role="primary", width=156, height=34)
+        app.res_prepare_btn.pack(side="left")
+        app.res_pause_btn = self.button(btn_row, "暂停下载", app.pause_prepare_resources, width=96, height=34)
+        app.res_pause_btn.pack(side="left", padx=(8, 0))
+        app.res_pause_btn.configure(state="disabled")
+        self.button(btn_row, "重新检测", app.refresh_resource_status, role="quiet", width=86, height=34).pack(side="left", padx=(8, 0))
+        self.button(btn_row, "清理下载缓存", app.clean_cache_action, role="quiet", width=110, height=34).pack(side="left", padx=(8, 0))
+
+        source_card = self.card(panel)
+        source_card.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        self.label(source_card, "下载来源方案（3 套官方源 + 3 套国内镜像）", 14, True).pack(anchor="w", padx=18, pady=(16, 6))
+        app.source_menu = self.themed(ctk.CTkOptionMenu, source_card, variable=app.download_source_label,
+            values=list(resource_manager.SOURCE_CHOICES), command=app.change_download_source, width=280, height=34,
+            corner_radius=10, fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER,
+            text_color=INK, dropdown_fg_color=PANEL, dropdown_text_color=INK, dropdown_hover_color=SELECTED,
+            font=self.font(12), dropdown_font=self.font(12))
+        app.source_menu.pack(anchor="w", padx=18, pady=(0, 8))
+        self.label(source_card, textvariable=app.download_source_desc, size=11, color=MUTED,
+                   wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(0, 16))
+
+        dir_card = self.card(panel)
+        dir_card.grid(row=2, column=0, sticky="ew", pady=(0, 14))
+        self.label(dir_card, "统一用户数据目录（EXE 与 Python 版共用）", 14, True).pack(anchor="w", padx=18, pady=(16, 6))
+        drow = self.themed(ctk.CTkFrame, dir_card, fg_color="transparent")
+        drow.pack(fill="x", padx=18, pady=(0, 16))
+        self.themed(ctk.CTkEntry, drow, textvariable=app.data_root_var, state="readonly", height=36, font=self.font(12),
+                    fg_color=FIELD, border_color=BORDER, text_color=INK, corner_radius=10).pack(side="left", fill="x", expand=True)
+        self.button(drow, "更改目录", app.choose_data_root, width=96, height=36).pack(side="right", padx=(8, 0))
+        self.button(drow, "打开目录", app.open_data_root, role="quiet", width=88, height=36).pack(side="right", padx=(8, 0))
+
     def build_settings(self, parent):
         app = self.app
         parent.grid_rowconfigure(0, weight=1)
@@ -532,24 +608,51 @@ class ReaderUI:
         appearance = self.card(panel)
         appearance.grid(row=0, column=0, sticky="ew", pady=(0, 14))
         appearance.grid_columnconfigure(0, weight=1)
-        self.label(appearance, "外观主题", 14, True).grid(row=0, column=0, sticky="w", padx=18, pady=(15, 3))
-        self.label(appearance, "每套配色均支持明暗，跟随系统会自动切换。", 11, color=MUTED).grid(
-            row=1, column=0, sticky="w", padx=18, pady=(0, 15))
-        app.theme_menu = self.themed(ctk.CTkOptionMenu, appearance, variable=app.theme,
-            values=["白天", "夜晚", "跟随系统"], command=app.change_theme, width=132, height=32, corner_radius=10,
+        self.label(appearance, "外观主题 · 14 套经典阅读配色", 14, True).grid(row=0, column=0, sticky="w", padx=18, pady=(15, 3))
+        self.label(appearance, "按色相环排序，每套均含独立白天与黑夜模式，实时切换不打断朗读。", 11, color=MUTED).grid(
+            row=1, column=0, sticky="w", padx=18, pady=(0, 10))
+        mode_row = self.themed(ctk.CTkFrame, appearance, fg_color="transparent")
+        mode_row.grid(row=2, column=0, sticky="ew", padx=18, pady=(0, 12))
+        app.follow_system_check = self.themed(ctk.CTkCheckBox, mode_row, text="跟随系统明暗模式",
+            variable=app.follow_system_var, command=app.change_follow_system,
+            checkbox_width=18, checkbox_height=18, font=self.font(12),
+            fg_color=PRIMARY_FILL, hover_color=PRIMARY_HOVER, border_color=MUTED,
+            text_color=INK, checkmark_color="#FFFFFF")
+        app.follow_system_check.pack(side="left")
+        app.theme_menu = self.themed(ctk.CTkOptionMenu, mode_row, variable=app.theme,
+            values=["白天", "夜晚", "跟随系统"], command=app.change_theme, width=116, height=30, corner_radius=10,
             fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER,
             text_color=INK, text_color_disabled=DISABLED, dropdown_fg_color=PANEL,
             dropdown_text_color=INK, dropdown_hover_color=SELECTED,
-            font=self.font(12), dropdown_font=self.font(12))
-        app.theme_menu.grid(row=0, column=1, rowspan=2, sticky="e", padx=18, pady=14)
-        self.label(appearance, "主题配色", 12).grid(row=2, column=0, sticky="w", padx=18, pady=(0, 15))
-        app.palette_menu = self.themed(ctk.CTkOptionMenu, appearance, variable=app.color_theme,
-            values=list(PALETTE_CHOICES), command=app.change_palette, width=132, height=32, corner_radius=10,
-            fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER,
-            text_color=INK, text_color_disabled=DISABLED, dropdown_fg_color=PANEL,
-            dropdown_text_color=INK, dropdown_hover_color=SELECTED,
-            font=self.font(12), dropdown_font=self.font(12))
-        app.palette_menu.grid(row=2, column=1, sticky="e", padx=18, pady=(0, 15))
+            font=self.font(11), dropdown_font=self.font(12))
+        app.theme_menu.pack(side="right")
+
+        # Visual circular Aa light/dark preview grid (2 columns x 7 rows = 14 palettes)
+        import tkinter as tk
+        grid_frame = self.themed(ctk.CTkFrame, appearance, fg_color="transparent")
+        grid_frame.grid(row=3, column=0, sticky="ew", padx=14, pady=(0, 14))
+        grid_frame.grid_columnconfigure((0, 1), weight=1)
+        self.palette_cards = {}
+        for idx, (key, label) in enumerate(PALETTE_LABELS.items()):
+            pal = PALETTES[key]
+            r, c = divmod(idx, 2)
+            item = self.themed(ctk.CTkFrame, grid_frame, fg_color=FIELD, corner_radius=12, border_width=1, border_color=BORDER)
+            item.grid(row=r, column=c, sticky="ew", padx=4, pady=4)
+            canvas = tk.Canvas(item, width=64, height=30, highlightthickness=0, bd=0,
+                               bg=self.colors["FIELD"][0] if ctk.get_appearance_mode() == "Light" else self.colors["FIELD"][1])
+            canvas.pack(side="left", padx=(10, 8), pady=6)
+            # Left circle: Light mode Aa; Right circle: Dark mode Aa
+            canvas.create_oval(2, 2, 28, 28, fill=pal["BG"][0], outline=pal["ACCENT"][0], width=2)
+            canvas.create_text(15, 15, text="Aa", fill=pal["INK"][0], font=("Microsoft YaHei UI", 8, "bold"))
+            canvas.create_oval(34, 2, 60, 28, fill=pal["BG"][1], outline=pal["ACCENT"][1], width=2)
+            canvas.create_text(47, 15, text="Aa", fill=pal["INK"][1], font=("Microsoft YaHei UI", 8, "bold"))
+            name_lbl = self.label(item, label, 12, bold=(key == self.palette_name))
+            name_lbl.pack(side="left", pady=6)
+            mark_lbl = self.label(item, "✓" if key == self.palette_name else "", 12, bold=True, color=ACCENT)
+            mark_lbl.pack(side="right", padx=(0, 12), pady=6)
+            for w in (item, canvas, name_lbl, mark_lbl):
+                w.bind("<Button-1>", lambda _e, k=key: app.select_palette_key(k))
+            self.palette_cards[key] = (item, canvas, name_lbl, mark_lbl)
         style = self.card(panel)
         style.grid(row=1, column=0, sticky="ew", pady=(0, 14))
         self.label(style, "朗读语气", 14, True).pack(anchor="w", padx=18, pady=(16, 5))

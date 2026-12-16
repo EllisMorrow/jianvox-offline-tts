@@ -14,9 +14,10 @@ import tkinter as tk
 from tkinter import messagebox, filedialog
 from pathlib import Path
 import customtkinter as ctk
-from settings import PROJECT, USER_SETTINGS, Preferences
+from settings import PROJECT, USER_SETTINGS, Preferences, asset_path, get_data_root, set_data_root
 from privacy import clear_legacy_artifacts, quiet_runtime
 import startup
+import resource_manager
 from hotkeys import ACTION_NAMES, DEFAULT_HOTKEYS, validate_bindings
 from reader_core import Reader, VOICES, split_text
 from export_estimate import analyze_text, select_export_sample, Calibration, estimate_export
@@ -54,7 +55,9 @@ class App:
         self.background_start = start_hidden
         if start_hidden:
             self.root.withdraw()
-        self.root.iconbitmap(str(PROJECT / "assets" / "app.ico"))
+        ico = asset_path("app.ico")
+        if ico.is_file():
+            self.root.iconbitmap(str(ico))
         self.root.title(f"{APP_NAME} v{VERSION}" + (" · 界面演示" if demo else ""))
         self.root.protocol("WM_DELETE_WINDOW", self.on_window_close)
         self.closed, self.tray_ok = False, True
@@ -79,8 +82,21 @@ class App:
                 self.events.put(("error", "开机启动路径未能更新，请重新切换自启开关。"))
         self.export_directory = tk.StringVar(value=self.preferences.export_directory)
         self.close_to_tray = tk.BooleanVar(value=self.preferences.close_to_tray)
-        self.theme = tk.StringVar(value=THEME_LABELS[self.preferences.theme])
+        self.theme = tk.StringVar(value=THEME_LABELS[self.preferences.effective_appearance()])
+        self.follow_system_var = tk.BooleanVar(value=self.preferences.follow_system)
         self.color_theme = tk.StringVar(value=PALETTE_LABELS[self.preferences.color_theme])
+        self.data_root_var = tk.StringVar(value=str(get_data_root()))
+        self.download_source_label = tk.StringVar(
+            value=resource_manager.SOURCE_LABELS.get(self.preferences.download_source, resource_manager.SOURCE_LABELS["cn_aliyun"])
+        )
+        self.download_source_desc = tk.StringVar(
+            value=resource_manager.SOURCE_PROFILES.get(self.preferences.download_source, resource_manager.SOURCE_PROFILES["cn_aliyun"])["desc"]
+        )
+        self.res_summary = tk.StringVar(value="正在检测本地模型与推理环境…")
+        self.res_gpu_info = tk.StringVar(value="正在检测本机 NVIDIA 显卡…")
+        self.res_detail = tk.StringVar(value="")
+        self.res_preparing = False
+        self.res_cancel = None
         self.priority_hotkeys = tk.BooleanVar(value=self.preferences.priority_hotkeys)
         self.export_mode = tk.StringVar(value="分章 MP3" if self.preferences.chaptered_export else "单个 MP3")
         self.diagnostic_text = tk.StringVar(value="本次运行暂无错误记录；诊断仅在内存中保留。")
@@ -93,10 +109,17 @@ class App:
         self.volume_text = tk.StringVar()
         self.build()
         self.sync_labels()
+        self.sync_quick_theme_button()
+        self.refresh_resource_status()
+        threading.Thread(target=self._detect_gpu_async, daemon=True, name="gpu-detect").start()
         if demo:
             self.text.insert("1.0", "让文字，自然地成为声音。\n\n选中一段文字，按下快捷键，即可开始离线朗读。\n\n你也可以将文章粘贴在这里，选择喜欢的声音，调整语速，然后导出为 MP3。所有示例内容仅用于展示界面。")
             self.update_counter()
-        self.reader = None if preview else Reader(self.events, model_enabled=self.preferences.model_enabled)
+        res_st = resource_manager.get_resource_status()
+        auto_load = self.preferences.model_enabled and res_st["ready"]
+        if not preview and self.preferences.model_enabled and not res_st["ready"]:
+            self.status.set("首次使用需要下载模型与运行环境，请打开左侧“模型与资源”一键准备。")
+        self.reader = None if preview else Reader(self.events, model_enabled=auto_load)
         if self.reader:
             self.reader.audio.set_volume(self.preferences.volume)
         self.root.after(60, self.poll)
@@ -358,23 +381,166 @@ class App:
             logging.exception("Preference save failed")
             self.show_error(f"设置未能保存：{exc}")
 
+    def sync_quick_theme_button(self):
+        if not hasattr(self, "quick_theme_button"):
+            return
+        if self.preferences.follow_system:
+            self.quick_theme_button.configure(text="◐")
+        elif self.preferences.manual_appearance == "dark":
+            self.quick_theme_button.configure(text="☾")
+        else:
+            self.quick_theme_button.configure(text="☀")
+
+    def toggle_quick_appearance(self):
+        if self.preferences.follow_system:
+            self.status.set("当前已开启“跟随系统明暗模式”；请先在设置中取消勾选后再手动切换。")
+            return
+        next_mode = "dark" if self.preferences.manual_appearance == "light" else "light"
+        self.preferences.manual_appearance = next_mode
+        self.preferences.theme = next_mode
+        ctk.set_appearance_mode(next_mode)
+        self.theme.set(THEME_LABELS[next_mode])
+        self.sync_quick_theme_button()
+        self.ui.refresh_palette_cards()
+        self.persist()
+
+    def change_follow_system(self):
+        follow = bool(self.follow_system_var.get())
+        self.preferences.follow_system = follow
+        mode = self.preferences.effective_appearance()
+        self.preferences.theme = mode
+        ctk.set_appearance_mode(mode)
+        self.theme.set(THEME_LABELS[mode])
+        self.sync_quick_theme_button()
+        self.ui.refresh_palette_cards()
+        self.persist()
+
     def change_theme(self, choice):
         theme = THEME_CHOICES.get(choice)
         if theme is None:
             raise ValueError("请选择有效的界面主题。")
+        self.preferences.follow_system = (theme == "system")
+        if theme in {"light", "dark"}:
+            self.preferences.manual_appearance = theme
+        if hasattr(self, "follow_system_var"):
+            self.follow_system_var.set(self.preferences.follow_system)
         ctk.set_appearance_mode(theme)
         self.theme.set(choice)
         self.preferences.theme = theme
+        self.sync_quick_theme_button()
+        if hasattr(self, "ui"):
+            self.ui.refresh_palette_cards()
+        self.persist()
+
+    def select_palette_key(self, palette_key):
+        if palette_key not in PALETTE_LABELS:
+            return
+        self.ui.apply_palette(palette_key)
+        self.color_theme.set(PALETTE_LABELS[palette_key])
+        self.preferences.color_theme = palette_key
         self.persist()
 
     def change_palette(self, choice):
         palette = PALETTE_CHOICES.get(choice)
         if palette is None:
             raise ValueError("请选择有效的主题配色。")
-        self.ui.apply_palette(palette)
-        self.color_theme.set(choice)
-        self.preferences.color_theme = palette
+        self.select_palette_key(palette)
+
+    def _detect_gpu_async(self):
+        _, summary = resource_manager.detect_gpu_summary()
+        self.events.put(("res_gpu", summary))
+
+    def refresh_resource_status(self):
+        st = resource_manager.get_resource_status()
+        self.data_root_var.set(str(st["data_root"]))
+        if st["ready"]:
+            reused = "（已自动复用原版完整资源，无需重复下载）" if st["legacy_reused"] else ""
+            self.res_summary.set(f"状态：Python 3.12 私有环境、AI 推理依赖与 Qwen3-TTS 1.7B 模型均已就绪{reused}。")
+            if not self.res_preparing and hasattr(self, "res_prepare_btn"):
+                self.res_prepare_btn.configure(text="校验模型完整性")
+                self.res_progress.set(1.0)
+                self.res_detail.set("本地资源已完整就绪，离线朗读与 MP3 导出无需联网。")
+        else:
+            missing = []
+            if not st["runtime_ok"]:
+                missing.append("Python 3.12 私有环境")
+            if not st["deps_ok"]:
+                missing.append("PyTorch / faster-qwen3-tts 推理依赖")
+            if not st["model_ok"]:
+                missing.append("Qwen3-TTS 1.7B 模型")
+            self.res_summary.set("状态：尚未就绪（缺少 " + "、".join(missing) + "）。")
+            if not self.res_preparing and hasattr(self, "res_prepare_btn"):
+                self.res_prepare_btn.configure(text="一键准备全部资源")
+                self.res_progress.set(0.0)
+                self.res_detail.set("可先选择数据目录与下载源方案，再点击“一键准备全部资源”（支持断点续传）。")
+
+    def change_download_source(self, label):
+        key = resource_manager.SOURCE_CHOICES.get(label, "cn_aliyun")
+        self.preferences.download_source = key
+        self.download_source_desc.set(resource_manager.SOURCE_PROFILES[key]["desc"])
         self.persist()
+
+    def open_data_root(self):
+        root = get_data_root()
+        root.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(root))
+
+    def choose_data_root(self):
+        if self.res_preparing:
+            self.show_error("正在下载或校验资源，请先暂停后再更改数据目录。")
+            return
+        chosen = filedialog.askdirectory(parent=self.root, title="选择聆笺统一数据目录", initialdir=str(get_data_root()))
+        if not chosen:
+            return
+        try:
+            new_root = set_data_root(Path(chosen))
+            self.data_root_var.set(str(new_root))
+            self.refresh_resource_status()
+            self.status.set(f"已切换统一数据目录至：{new_root}")
+        except OSError as exc:
+            self.show_error(f"更改数据目录失败：{exc}")
+
+    def start_prepare_resources(self):
+        if self.res_preparing:
+            return
+        self.res_preparing = True
+        self.res_cancel = threading.Event()
+        self.res_prepare_btn.configure(state="disabled", text="正在处理…")
+        self.res_pause_btn.configure(state="normal")
+        self.res_progress.set(0.0)
+        self.res_detail.set("正在检查磁盘空间与已有资源…")
+        src = self.preferences.download_source
+
+        def work():
+            preparer = resource_manager.ResourcePreparer(
+                lambda k, d: self.events.put((k, d)),
+                cancel=self.res_cancel,
+                source_key=src,
+            )
+            try:
+                preparer.run()
+            except Exception as exc:
+                self.events.put(("res_error", str(exc)))
+
+        threading.Thread(target=work, daemon=True, name="resource-prepare").start()
+
+    def pause_prepare_resources(self):
+        if self.res_cancel is not None:
+            self.res_cancel.set()
+            self.res_pause_btn.configure(state="disabled")
+            self.res_detail.set("正在暂停并保留断点…")
+
+    def clean_cache_action(self):
+        if self.res_preparing:
+            self.show_error("请先完成或暂停当前资源任务。")
+            return
+        if not messagebox.askyesno("清理下载缓存", "确定要清理已安装完成的 wheel/安装包下载缓存吗？\n不会删除模型、私有运行环境或用户设置。", parent=self.root):
+            return
+        try:
+            freed = resource_manager.clean_download_cache()
+            self.status.set(f"已清理下载缓存，释放 {resource_manager.format_size(freed)}。")
+        except Exception as exc:
+            self.show_error(str(exc))
 
     def playback_changed(self):
         self.sync_labels()
@@ -692,6 +858,37 @@ class App:
                         else:
                             self.status.set(f"导出已取消，已完成的 {self.export_chapters_saved} 个分章文件已保留。" if self.export_chapters_saved else
                                             "导出已取消，临时音频已清理。")
+                elif kind == "res_gpu":
+                    self.res_gpu_info.set(data)
+                elif kind == "res_progress":
+                    ratio = min(1.0, data["done"] / max(1, data["total"]))
+                    self.res_progress.set(ratio)
+                    spd = resource_manager.format_size(data["speed"]) + "/s"
+                    self.res_detail.set(
+                        f"正在下载 {data['file']} · {ratio:.1%}（{resource_manager.format_size(data['done'])} / "
+                        f"{resource_manager.format_size(data['total'])}）· {spd}"
+                    )
+                elif kind == "res_status":
+                    self.res_detail.set(data)
+                elif kind == "res_done":
+                    self.res_preparing = False
+                    self.res_cancel = None
+                    self.res_prepare_btn.configure(state="normal")
+                    self.res_pause_btn.configure(state="disabled")
+                    self.refresh_resource_status()
+                    self.status.set(data)
+                    if self.reader and not self.reader.ready and not self.reader.loading and resource_manager.get_resource_status()["ready"]:
+                        try:
+                            self.reader.set_model_enabled(True)
+                        except ValueError:
+                            pass
+                elif kind == "res_error":
+                    self.res_preparing = False
+                    self.res_cancel = None
+                    self.res_prepare_btn.configure(state="normal", text="重试准备")
+                    self.res_pause_btn.configure(state="disabled")
+                    self.res_detail.set(f"处理未完成：{data}")
+                    self.show_error(data)
                 elif kind == "audio_warning":
                     logging.warning(data)
         except queue.Empty:

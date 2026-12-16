@@ -4,6 +4,12 @@ from __future__ import annotations
 import ctypes
 import multiprocessing as mp
 import os
+import pickle
+import queue
+import struct
+import subprocess
+import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -276,6 +282,93 @@ class _WindowsJob:
             self.handle = None
 
 
+class _SubprocessConnection:
+    """Drop-in Pipe adapter over a private Python 3.12 worker's stdin/stdout."""
+    def __init__(self, proc: subprocess.Popen):
+        self._proc = proc
+        self._queue: queue.Queue = queue.Queue()
+        self._closed = False
+        self._reader = threading.Thread(target=self._read_loop, name="worker-ipc-reader", daemon=True)
+        self._reader.start()
+
+    def _read_loop(self):
+        stream = self._proc.stdout
+        try:
+            while not self._closed:
+                header = stream.read(4)
+                if not header or len(header) < 4:
+                    break
+                size = struct.unpack("<I", header)[0]
+                payload = stream.read(size)
+                if len(payload) < size:
+                    break
+                self._queue.put(("ok", pickle.loads(payload)))
+        except Exception:
+            pass
+        finally:
+            self._queue.put(("eof", None))
+
+    def send(self, obj):
+        if self._closed or self._proc.stdin is None:
+            raise OSError("Worker stdin closed")
+        payload = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+        self._proc.stdin.write(struct.pack("<I", len(payload)))
+        self._proc.stdin.write(payload)
+        self._proc.stdin.flush()
+
+    def poll(self, timeout=0.0):
+        if not self._queue.empty():
+            return True
+        if timeout <= 0:
+            return False
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self._queue.empty():
+                return True
+            time.sleep(min(0.01, max(0.0, deadline - time.monotonic())))
+        return not self._queue.empty()
+
+    def recv(self):
+        kind, val = self._queue.get()
+        if kind != "ok":
+            raise EOFError("Worker closed stdout")
+        return val
+
+    def close(self):
+        self._closed = True
+        for s in (self._proc.stdin, self._proc.stdout):
+            if s is not None:
+                try:
+                    s.close()
+                except OSError:
+                    pass
+
+
+class _SubprocessAdapter:
+    """Minimal multiprocessing.Process-compatible wrapper for subprocess.Popen."""
+    def __init__(self, proc: subprocess.Popen):
+        self._proc = proc
+        self.pid = proc.pid
+
+    def is_alive(self):
+        return self._proc.poll() is None
+
+    def terminate(self):
+        self._proc.terminate()
+
+    def kill(self):
+        self._proc.kill()
+
+    def join(self, timeout=None):
+        try:
+            self._proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            pass
+
+    def close(self):
+        pass
+
+
 class ModelClient:
     """Single-owner model session. No automatic replay of failed user text."""
     def __init__(self, model_path, *, timings=None, worker_target=None):
@@ -327,6 +420,47 @@ class ModelClient:
         self.close()
         if active is not None and not active():
             return False
+        from settings import app_file_path, runtime_python
+        ext_py = runtime_python()
+        use_external = (
+            self._target is _worker
+            and ext_py is not None
+            and (getattr(sys, "frozen", False) or Path(sys.executable).resolve() != ext_py.resolve())
+        )
+        if use_external:
+            worker_script = app_file_path("worker_entry.py")
+            if not worker_script.is_file():
+                raise ModelFailure("dependencies")
+            env = {k: v for k, v in os.environ.items()
+                   if k.upper() not in {"PYTHONHOME", "PYTHONPATH", "_MEIPASS", "_MEIPASS2"}}
+            from settings import get_data_root
+            env["JIANVOX_HF_HOME"] = str(get_data_root() / "cache" / "huggingface")
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            try:
+                proc = subprocess.Popen(
+                    [str(ext_py), "-u", str(worker_script)],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
+                    creationflags=creationflags,
+                )
+                self._process = _SubprocessAdapter(proc)
+                self._connection = _SubprocessConnection(proc)
+                self._job = _WindowsJob(proc.pid)
+                self._send(("load", self.model_path))
+                packet = self._receive(self.timings.startup, active=active,
+                                       timeout_code="startup_timeout")
+                if packet is None:
+                    self._terminate()
+                    return False
+                self._check(packet, "ready")
+                self.available = True
+                return True
+            except Exception:
+                self._terminate()
+                raise
+
         context = mp.get_context("spawn")
         parent, child = context.Pipe()
         process = context.Process(target=self._target, args=(child,),

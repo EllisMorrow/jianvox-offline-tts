@@ -1,5 +1,13 @@
 # 更新记录
 
+## v1.0.0 — 2026-12-17（Pre-release · Windows EXE 与内置资源管理）
+
+- **EXE 与 Python 双入口**：新增独立便携 Windows x64 客户端 `JianVox.exe`（约 33.7 MB，不含模型与 PyTorch），保留 `python main.py` 源码入口；通过自包含 `app/worker_entry.py` 本地进程 IPC 驱动私有 Python 3.12 推理环境，双入口共用同一套模型与配置。
+- **统一用户数据目录**：默认使用 `%LOCALAPPDATA%\JianVox`（支持自定义磁盘目录），实现程序目录与用户数据彻底分离，兼容自动识别并复用旧版 `.downloads` / `.runtime` / `%APPDATA%\QwenOfflineReader` 资源。
+- **内置「模型与资源」管理中心**：内置 3 套官方源（ModelScope / Hugging Face / 自动）与 3 套国内镜像（阿里云 / 华为云 / 高校镜像），支持断点续传、SHA-256 校验、自动安装私有 Python 3.12.10、离线 `--no-index --require-hashes` 安装依赖、`pip check` 与 GPU/BF16 验证及下载缓存清理。
+- **14 套经典主题升级**：按色相环扩展至 14 套经典低饱和度阅读配色（28 种明暗表现，全量满足 ≥ 4.5:1 对比度），设置页升级为真实圆形 `Aa` 明暗双圆实时预览与 `跟随系统明暗模式`，侧栏顶部新增太阳/月亮快捷切换按钮。
+- **核心体验不变**：严格保留原版 `Qwen3-TTS-12Hz-1.7B-CustomVoice`、`faster-qwen3-tts==0.5.4`、`torch==2.7.1+cu128`、9 种内置音色、语气描述、24 kHz 流式播放、F4/F6/F7 快捷键与 MP3 导出体验。
+
 ## v0.9.1 — 2026-12-12
 
 - MP3 估时从全文均匀选取最多五个实际导出片段，按当前语速在内存中编码，分别显示预计文件大小与建议可用空间。
