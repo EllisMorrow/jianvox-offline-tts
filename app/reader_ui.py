@@ -558,7 +558,7 @@ class ReaderUI:
         model_card = self.card(panel)
         model_card.grid(row=1, column=0, sticky="ew", pady=(0, 14))
         self.label(model_card, "模型管理 · Audio8 本地语音", 14, True).pack(anchor="w", padx=18, pady=(16, 4))
-        self.label(model_card, f"目标模型：{MODEL_DISPLAY_NAME} · 约 1.33 GiB（44.1 kHz 离线合成）",
+        self.label(model_card, f"目标模型：{MODEL_DISPLAY_NAME} · 约 1.76 GiB（44.1 kHz 离线合成）",
                    11, color=MUTED, wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(0, 4))
         self.label(model_card, textvariable=app.model_mgmt_status, size=12, bold=True, color=INK,
                    wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(2, 2))

@@ -41,8 +41,8 @@ MODEL_ITEM = DownloadItem(
     key="audio8_model",
     label=MODEL_DISPLAY_NAME,
     url=f"https://huggingface.co/audio-cpp/Audio8-TTS-Realistic-0.6b-GGUF/resolve/main/{MODEL_FILENAME}",
-    size=1429460800,
-    sha256="e8a2402b50341b12316f94e78afd8b69d38010c5d3ba3878d64ca8f9ea90a930",
+    size=1890480128,
+    sha256="77b1025faec0ef371d2c332f25bf1df5fae9f5c51f3b342f99cdf197e71a1394",
     kind="model",
 )
 

@@ -13,7 +13,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from settings import VALID_VOICES, model_file_path, server_executable, voices_directory
+from settings import is_valid_voice_id, model_file_path, server_executable, voices_directory
 from version import SAMPLE_RATE
 
 
@@ -155,10 +155,60 @@ def _pick_loopback_port() -> int:
         return sock.getsockname()[1]
 
 
+class _WavHeaderStripper:
+    """Streaming RIFF/WAVE header stripper that never assumes a fixed 44-byte header
+    and safely passes through raw PCM unchanged."""
+    def __init__(self):
+        self._buf = bytearray()
+        self._state = "init"  # "init" | "chunks" | "skip" | "done"
+        self._skip_remaining = 0
+
+    def feed(self, data: bytes) -> bytes:
+        if not data:
+            return b""
+        if self._state == "done":
+            return data
+        self._buf.extend(data)
+        while True:
+            if self._state == "init":
+                if len(self._buf) < 12:
+                    return b""
+                if self._buf[:4] != b"RIFF" or self._buf[8:12] != b"WAVE":
+                    self._state = "done"
+                    out = bytes(self._buf)
+                    self._buf.clear()
+                    return out
+                del self._buf[:12]
+                self._state = "chunks"
+            elif self._state == "chunks":
+                if len(self._buf) < 8:
+                    return b""
+                chunk_id = bytes(self._buf[:4])
+                chunk_size = int.from_bytes(self._buf[4:8], "little")
+                del self._buf[:8]
+                if chunk_id == b"data":
+                    self._state = "done"
+                    out = bytes(self._buf)
+                    self._buf.clear()
+                    return out
+                # RIFF chunks are word-aligned (padded to even byte count)
+                self._skip_remaining = chunk_size + (chunk_size & 1)
+                self._state = "skip"
+            elif self._state == "skip":
+                if len(self._buf) < self._skip_remaining:
+                    self._skip_remaining -= len(self._buf)
+                    self._buf.clear()
+                    return b""
+                del self._buf[:self._skip_remaining]
+                self._skip_remaining = 0
+                self._state = "chunks"
+
+
 class ModelClient:
     """Single-owner local audio.cpp server session bound strictly to 127.0.0.1."""
     MODEL_ID = "audio8"
-    PCM_CHUNK_BYTES = 16384  # 8192 int16 samples (~0.185s at 44.1 kHz)
+    PCM_CHUNK_BYTES = 8192  # 4096 int16 samples (~93ms at 44.1 kHz)
+    FADE_SAMPLES = 220      # 5ms click-free fade-in/out at segment boundaries
 
     def __init__(self, model_path=None, *, timings=None, server_path=None, backend="cuda"):
         self.model_path = Path(model_path) if model_path else model_file_path()
@@ -263,7 +313,8 @@ class ModelClient:
                 raise ModelFailure("startup_timeout")
             time.sleep(self.timings.poll)
 
-    def stream(self, text, speaker="default", style="", active=None):
+    def stream(self, text, speaker="default", style="", active=None, *,
+               temperature=0.7, top_p=0.90, top_k=50, seed=42):
         import numpy as np
         if not self.available or self._process is None or self._process.poll() is not None:
             self.available = False
@@ -275,11 +326,16 @@ class ModelClient:
             "model": self.MODEL_ID,
             "input": text,
             "response_format": "pcm",
+            "temperature": temperature,
+            "top_p": top_p,
+            "top_k": top_k,
+            "seed": seed,
         }
-        if speaker and speaker != "default" and speaker in VALID_VOICES:
+        if speaker and speaker != "default" and is_valid_voice_id(speaker):
             vdir = voices_directory()
+            wav_path = vdir / f"{speaker}.wav"
             txt_path = vdir / f"{speaker}.txt"
-            if (vdir / f"{speaker}.wav").is_file() and txt_path.is_file():
+            if wav_path.is_file() and not wav_path.is_symlink() and txt_path.is_file() and not txt_path.is_symlink():
                 body["voice"] = speaker
                 body["reference_text"] = txt_path.read_text(encoding="utf-8").strip()
         payload = json.dumps(body).encode("utf-8")
@@ -301,16 +357,27 @@ class ModelClient:
                     raise ModelFailure("worker_timeout")
                 raise ModelFailure("generation_failed")
 
+            stripper = _WavHeaderStripper()
+            first_pcm = True
             while active is None or active():
                 raw = resp.read(self.PCM_CHUNK_BYTES)
                 if not raw:
                     break
-                buf = leftover + raw
+                stripped = stripper.feed(raw)
+                if not stripped:
+                    continue
+                buf = leftover + stripped
                 usable = len(buf) - (len(buf) % 2)
                 leftover = buf[usable:]
                 if not usable:
                     continue
                 pcm = np.frombuffer(buf[:usable], dtype="<i2").astype(np.float32) / 32768.0
+                if first_pcm and len(pcm) > 0:
+                    first_pcm = False
+                    n = min(self.FADE_SAMPLES, len(pcm))
+                    if n > 1:
+                        pcm = pcm.copy()
+                        pcm[:n] *= np.linspace(0.0, 1.0, n, dtype=np.float32)
                 progress.observe(pcm, SAMPLE_RATE)
                 yield pcm, SAMPLE_RATE, {}
             if active is None or active():

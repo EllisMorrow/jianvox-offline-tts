@@ -22,7 +22,7 @@ os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                   DO_NOT_TRACK="1", HF_HOME=str(LOCAL / "cache" / "huggingface"),
                   OMP_NUM_THREADS="4", MKL_NUM_THREADS="4")
 
-def split_text(text: str, limit: int = 160, max_chars: int = 20000) -> list[str]:
+def split_text(text: str, limit: int = 140, max_chars: int = 20000, *, fast_first: bool = False) -> list[str]:
     text = re.sub(r"[\t\r ]+", " ", text).strip()
     if not text:
         raise ValueError("没有可朗读的文字。请先选中文字，或把文字粘贴到窗口中。")
@@ -31,15 +31,21 @@ def split_text(text: str, limit: int = 160, max_chars: int = 20000) -> list[str]
     parts = []
     start = 0
     while start < len(text):
-        window = text[start:start+limit]
+        # For live reading, keep the very first segment short (natural sentence boundary)
+        # so the user hears the first voice quickly while later segments stay long & fluent.
+        cur_limit = min(40, limit) if (fast_first and not parts and len(text) > 45) else limit
+        window = text[start:start+cur_limit]
         cut = len(window)
-        if len(window) == limit:
-            sentence_ends = [m.end() for m in re.finditer(r"[。！？!?；;]|[.!?](?=\s|$)", window)]
+        if len(window) == cur_limit:
+            sentence_ends = [m.end() for m in re.finditer(r"[。！？!?；;\n]|[.!?](?=\s|$)", window)]
+            if fast_first and not parts and not sentence_ends:
+                sentence_ends = [m.end() for m in re.finditer(r"[，,、：:]", window)]
             safe_cut = sentence_ends[-1] if sentence_ends else 0
-            if safe_cut < limit // 3:
+            min_cut = 10 if (fast_first and not parts) else cur_limit // 3
+            if safe_cut < min_cut:
                 whitespace_ends = [m.end() for m in re.finditer(r"\s+", window)]
                 safe_cut = whitespace_ends[-1] if whitespace_ends else 0
-            if safe_cut >= limit // 3:
+            if safe_cut >= min_cut:
                 cut = safe_cut
         part = window[:cut]
         if part:
@@ -214,7 +220,7 @@ class Reader:
 
     def submit(self, text, speaker=DEFAULT_VOICE, style=DEFAULT_STYLE, started=None, speed=1.0,
                output=None, *, chaptered=False):
-        parts = split_text(text, max_chars=1000000 if output else 20000)
+        parts = split_text(text, max_chars=1000000 if output else 20000, fast_first=not output)
         plan = build_export_plan(parts, output, chaptered=chaptered) if output else None
         if not .75 <= speed <= 1.5:
             raise ValueError("语速范围为 0.75–1.50 倍。")
@@ -558,7 +564,9 @@ class Reader:
                                     request.number, saved_chapters, len(request.plan.chapters))))
                         exported = completed == sum(map(len, request.parts)) and self._active(request.number)
                     else:
-                        self.output.ensure_available(timeout=3)
+                        # Wake audio output asynchronously so WASAPI opens in parallel with first-segment inference
+                        if hasattr(self.output, "wake"):
+                            self.output.wake.set()
                         self._render_parts(model, request, request.parts, np, None, completed, started)
                         if self._active(request.number):
                             self.audio.end(request.number)

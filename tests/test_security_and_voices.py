@@ -53,3 +53,25 @@ def test_cpu_backend_manifest_is_cuda_free():
     assert len(model_manager.CPU_RUNTIME_ITEMS) == 1
     assert model_manager.CPU_RUNTIME_ITEMS[0].size < 50_000_000
 
+
+def test_wav_header_stripper_handles_extended_split_and_raw_pcm():
+    from model_worker import _WavHeaderStripper
+    pcm_payload = b"\x01\x02\x03\x04\x05\x06\x07\x08"
+
+    # 1. Extended WAV header with LIST chunk split across tiny HTTP chunks
+    list_chunk = b"LIST" + (6).to_bytes(4, "little") + b"INFOab"
+    fmt_chunk = b"fmt " + (16).to_bytes(4, "little") + (b"\x00" * 16)
+    data_hdr = b"data" + len(pcm_payload).to_bytes(4, "little")
+    body = b"WAVE" + fmt_chunk + list_chunk + data_hdr + pcm_payload
+    wav = b"RIFF" + len(body).to_bytes(4, "little") + body
+
+    s1 = _WavHeaderStripper()
+    out = b"".join(s1.feed(wav[i:i+5]) for i in range(0, len(wav), 5))
+    assert out == pcm_payload
+
+    # 2. Pure raw PCM passes through untouched
+    raw = b"\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee"
+    s2 = _WavHeaderStripper()
+    assert s2.feed(raw[:4]) + s2.feed(raw[4:]) == raw
+
+

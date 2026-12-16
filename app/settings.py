@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+import re
 from hotkeys import DEFAULT_HOTKEYS, validate_bindings
 from ui_themes import PALETTE_LABELS
 from symbol_filter import DEFAULT_IGNORED_SYMBOLS
@@ -32,12 +33,18 @@ LEGACY_USER_SETTINGS = _APPDATA / "QwenOfflineReader"
 DEFAULT_VOICE = "default"
 DEFAULT_STYLE = ""
 
-ALL_VOICES = {
-    "默认声音 · Audio8 原生": "default",
-    "温和女声 · 轻松自然": "zh_casual_gentle",
-    "沉稳男声 · 旁白叙述": "zh_narrator_calm",
+VOICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_\-\u4e00-\u9fff]{1,64}$")
+BUILTIN_VOICE_LABELS = {
+    "default": "默认声音 · Audio8 原生",
+    "zh_casual_gentle": "中文样本 19 · 轻松自然",
+    "zh_narrator_calm": "中文样本 18 · 旁白叙述",
+    "zh_sample_11": "中文样本 11 · 轻柔自述",
+    "zh_sample_14": "中文样本 14 · 沉稳抒情",
+    "zh_sample_15": "中文样本 15 · 口语对话",
+    "zh_sample_16": "中文样本 16 · 干脆利落",
+    "zh_sample_17": "中文样本 17 · 温和口语",
+    "zh_sample_21": "中文样本 21 · 朴实口语",
 }
-VALID_VOICES = set(ALL_VOICES.values())
 VALID_BACKENDS = {"cuda", "cpu"}
 
 
@@ -152,18 +159,45 @@ def voices_directory() -> Path:
     return PROJECT / "models" / "voices"
 
 
+def is_valid_voice_id(voice_id: str) -> bool:
+    return isinstance(voice_id, str) and bool(VOICE_ID_PATTERN.fullmatch(voice_id))
+
+
 def available_voices() -> dict[str, str]:
+    """Auto-discover valid local <id>.wav + <id>.txt pairs in models/voices/."""
     vdir = voices_directory()
-    result = {"默认声音 · Audio8 原生": DEFAULT_VOICE}
-    for label, vid in ALL_VOICES.items():
-        if vid == DEFAULT_VOICE:
+    result = {BUILTIN_VOICE_LABELS[DEFAULT_VOICE]: DEFAULT_VOICE}
+    if not vdir.is_dir() or vdir.is_symlink():
+        return result
+    custom_labels = {}
+    meta_file = vdir / "voices.json"
+    if meta_file.is_file() and not meta_file.is_symlink():
+        try:
+            loaded = json.loads(meta_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                custom_labels = {str(k): str(v) for k, v in loaded.items() if isinstance(v, str) and v.strip()}
+        except (OSError, ValueError):
+            pass
+    vdir_resolved = vdir.resolve()
+    for wav in sorted(vdir.glob("*.wav")):
+        vid = wav.stem
+        if vid == DEFAULT_VOICE or not is_valid_voice_id(vid):
             continue
-        if (vdir / f"{vid}.wav").is_file() and (vdir / f"{vid}.txt").is_file():
-            result[label] = vid
+        txt = vdir / f"{vid}.txt"
+        if wav.is_symlink() or not txt.is_file() or txt.is_symlink():
+            continue
+        try:
+            if not wav.resolve().is_relative_to(vdir_resolved) or not txt.resolve().is_relative_to(vdir_resolved):
+                continue
+        except OSError:
+            continue
+        label = custom_labels.get(vid) or BUILTIN_VOICE_LABELS.get(vid) or f"本地音色 · {vid}"
+        result[label] = vid
     return result
 
 
 VOICES = available_voices()
+VALID_VOICES = set(VOICES.values())
 
 
 @dataclass
@@ -186,7 +220,7 @@ class Preferences:
     def validate(self):
         if not isinstance(self.model_enabled, bool):
             raise ValueError("语音模型开关无效。")
-        if self.voice not in VALID_VOICES:
+        if not is_valid_voice_id(self.voice) or self.voice not in set(available_voices().values()):
             self.voice = DEFAULT_VOICE
         if not isinstance(self.compute_backend, str) or self.compute_backend not in VALID_BACKENDS:
             self.compute_backend = "cuda"

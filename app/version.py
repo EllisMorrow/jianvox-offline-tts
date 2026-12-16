@@ -10,5 +10,5 @@ VERSION = "1.0.0"
 
 SAMPLE_RATE = 44100
 CHANNELS = 1
-MODEL_DISPLAY_NAME = "Audio8 TTS Realistic Air 0.6B (Q8_0)"
-MODEL_FILENAME = "audio8-tts-realistic-0.6b-q8_0.gguf"
+MODEL_DISPLAY_NAME = "Audio8 TTS Realistic Air 0.6B (BF16)"
+MODEL_FILENAME = "audio8-tts-realistic-0.6b-bf16.gguf"
