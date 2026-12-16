@@ -1,51 +1,166 @@
-# 聆笺 JianVox · 离线语音朗读助手
+<div align="center">
+  <img src="docs/illustrations/jianvox-hero.png" alt="选中屏幕上的文字，聆笺将它化作自然的声音，陪伴阅读与学习。" width="100%" />
 
-> 让文字，自然地成为声音。  
-> Windows 本地离线划词朗读与 MP3 导出助手（基于 `Qwen3-TTS-12Hz-1.7B-CustomVoice` + `faster-qwen3-tts==0.5.4`，保留原版 24 kHz 流畅中文朗读体验）。
+  <h1>聆笺 · JianVox</h1>
+  <p><strong>让文字，自然地成为声音。</strong></p>
+  <p>一款在 Windows 本地运行的离线划词朗读与 MP3 导出助手。<br />选中文字，即刻聆听 · 自然语音 · 完全离线</p>
 
-## 快速开始（Windows 独立客户端 · 推荐）
+  <p>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.0.2"><img alt="下载 Windows 客户端 v1.0.2" src="https://img.shields.io/badge/下载_Windows_客户端-v1.0.2-357A70?style=for-the-badge" /></a>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases"><img alt="全部版本 Releases" src="https://img.shields.io/badge/全部版本-Releases-68758A?style=for-the-badge" /></a>
+  </p>
+  <p>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/actions/workflows/checks.yml"><img alt="Source checks" src="https://github.com/EllisMorrow/jianvox-offline-tts/actions/workflows/checks.yml/badge.svg?branch=main" /></a>
+    <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-4E6B8A" />
+    <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-777777" /></a>
+    <img alt="Local AI" src="https://img.shields.io/badge/AI-Local%20%26%20Offline-357A70" />
+  </p>
+  <p>
+    简体中文 ·
+    <a href="README.en.md">English</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#主要功能">主要功能</a> ·
+    <a href="#界面与主题">界面与主题</a> ·
+    <a href="#运行要求">运行要求</a>
+  </p>
+  <sub>v1.0.2 为当前预发布版本；v0.9.1 仍为最新稳定版。首次准备需要联网，完成后朗读可完全离线。</sub>
+</div>
 
-1. 前往 [Releases](https://github.com/EllisMorrow/jianvox-offline-tts/releases) 下载便携客户端 `JianVox-v1.0.0-windows-x64.zip`（约 **33.7 MB**，仅含轻量客户端程序，不含模型与 PyTorch）。
-2. 解压至任意普通文件夹，双击 **`JianVox.exe`** 启动（无需预装 Python、Git、CUDA Toolkit 或 FFmpeg）。
-3. 打开左侧 **模型与资源** 页面：
-   - 可保持默认统一数据目录 `%LOCALAPPDATA%\JianVox`，或点击 **更改目录** 选择其他磁盘。
-   - 选择 **3 套官方源** 或 **3 套国内镜像** 方案。
-   - 点击 **一键准备全部资源**，软件自动在后台下载并 SHA-256 校验全部资源（首次约 **8.05 GB**），随后自动安装私有 Python 3.12.10、离线安装 PyTorch CUDA 依赖并验证 GPU。
-4. 准备完成后，选中任意窗口文字按下 **`F4`** 即可完全离线朗读。
+## 为什么是聆笺？
+
+有些文字适合看，有些文字更适合听。
+
+阅读长文、学习资料、笔记或文章时，不必复制到网页，也不必把内容交给云端。只需选中文字，按下一个快捷键，就可以听到由本地 AI 生成的自然语音。
+
+| 读书与长文 | 学习与复习 | 让文字随身听 |
+| :---: | :---: | :---: |
+| 减轻持续盯屏的阅读负担 | 用听觉辅助理解和回顾 | 将文章导出为单篇或分章 MP3 |
+
+## 快速开始
+
+**① 下载客户端 → ② 解压并打开 → ③ 一键准备 → ④ 选中文字，按 F4**
+
+1. 下载 [Windows x64 便携客户端（v1.0.2）](https://github.com/EllisMorrow/jianvox-offline-tts/releases/download/v1.0.2/JianVox-v1.0.2-windows-x64.zip)。约 **33.7 MiB**（35.3 MB），仅为轻量客户端程序，不包含语音模型和大型推理依赖。
+2. 解压整个文件夹，双击 `JianVox.exe`，无需预装 Python、Git、CUDA Toolkit 或 FFmpeg。
+3. 打开左侧 **模型与资源**，在首次准备前选择存储位置及下载源，点击 **一键准备全部资源**。首次需要下载约 **8.05 GB**，并由软件自动准备私有 Python 与推理环境。
+4. 声音准备就绪后，在任意支持文本选择的窗口中选中文字，按 `F4`；也可以在聆笺窗口内直接朗读或导出 MP3。
+
+> [!NOTE]
+> `v1.0.2` 已在 RTX 3060 12 GB 的本机环境中验证 GPU 朗读；全新无 Python 的 Windows 电脑从零开始的完整下载与自动安装尚未实机验证，当前作为预发布版本（Pre-release）提供，`v0.9.1` 仍为最新稳定版。更多说明见 [快速入门](docs/QUICKSTART.md)。
 
 ## 主要功能
 
-- **原版高质量离线朗读**：保留 `Qwen3-TTS-12Hz-1.7B-CustomVoice`、9 种内置音色、自然语言语气描述、24 kHz 流式播放与生成异常保护。
-- **EXE 与 Python 双入口**：提供免安装 `JianVox.exe`，同时保留 `python main.py` 源码入口，两者共用统一用户数据目录（`%LOCALAPPDATA%\JianVox`）与同一份模型/推理环境；更新或移动客户端目录无需重复下载模型。
-- **内置模型与资源中心**：支持 6 套下载源（官方：ModelScope / Hugging Face / 自动；国内：阿里云 / 华为云 / 高校镜像）、断点续传、SHA-256 校验、旧版资源自动识别复用、清理下载缓存与 GPU 检测。
-- **14 套经典阅读主题（28 种明暗表现）**：按色相环排序（朱砂红、赤陶橙、暖纸棕、琥珀金、橄榄绿、森林绿、翡翠青、青瓷色、海洋蓝、靛青蓝、鸢尾紫、玫瑰紫、石墨灰、经典黑白），设置页提供真实圆形 `Aa` 明暗双圆实时预览、`跟随系统明暗模式`，侧栏顶部提供太阳/月亮快捷切换按钮，切换不打断朗读或导出。
-- **桌面效率与隐私**：`F4` 划词朗读（剪贴板主通道 + UIA 备用通道）、`F6` 停止、`F7` 暂停/继续、0.75×–1.50× 保持音调变速、0%–150% 音量调节、Markdown 符号屏蔽、单文件/分章 MP3 导出及时间预估、系统托盘运行；正文仅在内存中处理，不上传云端、不保存朗读历史。
+| 功能 | 你可以用它做什么 |
+| :--- | :--- |
+| **随处划词朗读** | 在支持文字选择的桌面应用中选中内容，一键开始朗读。 |
+| **自然 AI 语音** | 9 种内置音色、自然语言语气描述、24 kHz 流式语音播放。 |
+| **自由控制声音** | 0.75×–1.50× 保持音调变速，0%–150% 音量调节，随时暂停与继续。 |
+| **单篇与分章 MP3** | 将长文转换为可保存的音频文件，并在导出前估算耗时与体积。 |
+| **适合笔记阅读** | 可过滤 Markdown 等符号，减少不必要的朗读干扰。 |
+| **本地处理与隐私** | 资源准备完成后无需联网进行语音推理；不上传朗读正文，不保存朗读历史。 |
+| **轻量双入口** | EXE 便携客户端与 Python 源码入口共用数据及推理资源，支持系统托盘后台运行。 |
+| **内置资源管理** | 六套下载来源方案、断点续传、SHA-256 校验及私有运行环境准备。 |
 
-## 硬件与存储要求
+### 三个快捷键，控制阅读节奏
 
-- **操作系统**：Windows 10 / 11 (x64)。
-- **显卡**：兼容 CUDA 12.8 且支持 BF16 的 NVIDIA GPU（本机已实测配置：**RTX 3060 12GB / 32GB 内存**；推荐 8 GB 及以上显存，但未作为已验证最低门槛）。暂不支持 CPU、AMD 或 Intel GPU 推理。
-- **存储空间**：便携客户端压缩包约 33.7 MB；首次资源下载约 **8.05 GB**，完整解压安装后建议预留 **18–25 GB** 可用空间（安装完成后可在「模型与资源」清理下载缓存）。
+<div align="center">
 
-## Python 源码启动（开发者）
+| <kbd>F4</kbd> | <kbd>F6</kbd> | <kbd>F7</kbd> |
+| :---: | :---: | :---: |
+| **划词朗读** | **停止朗读** | **暂停 / 继续** |
+
+</div>
+
+## 界面与主题
+
+**让工具融入你的阅读环境，而不是打扰阅读。**
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/reader.png" alt="聆笺浅色主界面" width="100%" /><br /><sub>浅色主界面 · 清爽阅读</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/reader-dark.png" alt="聆笺深色主界面" width="100%" /><br /><sub>深色主界面 · 安静聆听</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/themes-overview.png" alt="14 套经典阅读主题与 Aa 明暗双圆预览" width="100%" /><br /><sub>14 套经典配色 · Aa 明暗双圆实时预览</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/resources.png" alt="内置模型与资源管理中心" width="100%" /><br /><sub>内置模型与资源中心 · 一键准备与校验</sub></td>
+  </tr>
+</table>
+
+14 套经典低饱和度配色，每套均支持独立浅色与深色模式，共 28 种明暗表现。支持跟随系统明暗、侧栏顶部一键快捷切换，切换主题不会打断正在进行的朗读或导出。
+
+<details>
+<summary>查看全部 14 套经典主题</summary>
+
+朱砂红 · 赤陶橙 · 暖纸棕 · 琥珀金 · 橄榄绿 · 森林绿 · 翡翠青 · 青瓷色 · 海洋蓝 · 靛青蓝 · 鸢尾紫 · 玫瑰紫 · 石墨灰 · 经典黑白
+
+</details>
+
+## 模型与资源
+
+首次准备需要联网；完成后即可断网离线朗读。内置资源页面提供官方与国内镜像方案、断点续传、SHA-256 校验及私有环境准备。
+
+| 官方来源方案 | 国内镜像方案 |
+| :--- | :--- |
+| ModelScope 优先 | 阿里云方案 |
+| Hugging Face 优先 | 华为云方案 |
+| 官方自动选择 | 高校镜像方案 |
+
+不同资源使用对应的模型、Python、PyPI 和 PyTorch 来源；镜像可用性受网络环境及服务状态影响。
+
+程序与大型资源分离，EXE 和 Python 入口共享同一份用户数据。正常更新客户端时，通常无需重新下载仍兼容且完整的模型及运行环境。
+
+默认数据目录：`%LOCALAPPDATA%\JianVox`。建议在首次准备前选定所需磁盘；已有完整环境的跨磁盘自动迁移尚未得到完整实机验证。
+
+## 运行要求
+
+| 项目 | 要求与说明 |
+| :--- | :--- |
+| 操作系统 | Windows 10 / 11，64 位 |
+| 显卡 | 支持 BF16、兼容 CUDA 12.8 的 NVIDIA GPU 与驱动 |
+| 已实测配置 | RTX 3060 12 GB、32 GB 内存 |
+| 显存参考 | 建议 8 GB 或以上；尚未验证最低可用门槛 |
+| 轻量客户端 | 约 33.7 MiB（35.3 MB） |
+| 首次资源下载 | 约 8.05 GB |
+| 磁盘空间 | 建议预留 18–25 GB；安装完成后可清理下载缓存 |
+
+目前不支持 CPU、AMD 或 Intel GPU 推理。首次资源准备与主动检查更新需要网络连接，本地朗读本身不需要联网。
+
+<details>
+<summary><strong>技术实现与开发者信息</strong></summary>
+
+- **语音模型**：`Qwen3-TTS-12Hz-1.7B-CustomVoice`
+- **推理引擎**：`faster-qwen3-tts==0.5.4`、PyTorch `2.7.1+cu128`、BF16
+- **音频输出**：24 kHz，流式生成
+- **私有运行环境**：Python 3.12.10（独立于系统 Python）
+
+Python 源码启动（在 Windows Python 3.12 环境中）：
 
 ```powershell
-# 仅需轻量 GUI 依赖即可打开软件与内置资源管理界面
-python -m pip install customtkinter darkdetect pillow numpy sounddevice soundfile audiotsm
+python -m pip install customtkinter darkdetect pillow numpy sounddevice soundfile audiotsm packaging
 python main.py
 ```
 
-构建独立便携 `JianVox.exe`：
+构建便携 EXE（需先准备构建依赖，包括 PyInstaller）：
 
 ```powershell
 .\scripts\build_exe.ps1
 ```
 
-## 验证范围与已知限制
+运行自动化测试：
 
-- 全部 288 项自动化回归测试（含 457 个子测试，1 项手动 opt-in UIA 冒烟测试跳过）均已通过；本机已通过真实 `JianVox.exe` 与 Python 入口的 GPU 24 kHz 中文朗读验证。
-- **已知限制**：尚未在完全无开发环境的全新裸机 Windows 电脑上执行从零 8.05 GB 联网下载与端到端安装实测，故 `v1.0.0` 以 **Pre-release（预发布）** 形式提供，原版 `v0.9.1` 继续保留为稳定版本。
+```powershell
+pytest tests/ -q
+```
 
-## 许可证与第三方声明
+详细文档：[快速入门](docs/QUICKSTART.md) · [项目结构](docs/STRUCTURE.md) · [验证说明](docs/VALIDATION.md) · [更新记录](CHANGELOG.md)
 
-源码遵循 [LICENSE](LICENSE)，第三方组件与模型许可详见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+</details>
+
+## 许可证与致谢
+
+项目源码采用 [MIT License](LICENSE)。感谢 [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) 及 `faster-qwen3-tts` 等开源项目；模型与第三方组件遵循各自的许可证，详见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+<div align="center">
+  <p>让阅读多一种方式。</p>
+  <sub>聆笺 JianVox · Local AI, natural speech.</sub>
+</div>
