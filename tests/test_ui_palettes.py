@@ -55,7 +55,7 @@ class PaletteTests(unittest.TestCase):
             for palette in PALETTES:
                 for mode in ('light', 'dark', 'system'):
                     prefs = Preferences(color_theme=palette, theme=mode, volume=1.5,
-                                        close_to_tray=False, style='已保存的语气。')
+                                        close_to_tray=False)
                     prefs.save(path)
                     self.assertEqual(Preferences.load(path), prefs)
 

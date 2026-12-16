@@ -12,7 +12,7 @@ import settings
 
 
 def test_voices_catalog_and_assets():
-    assert len(settings.VOICES) >= 6
+    assert len(settings.VOICES) == 3
     assert "default" in settings.VALID_VOICES
     vdir = settings.voices_directory()
     for vid in settings.VALID_VOICES:

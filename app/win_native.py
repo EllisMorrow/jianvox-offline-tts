@@ -438,9 +438,9 @@ class Native:
         if not self.hwnd:
             self.events.put(("error", f"无法创建快捷键窗口：{C.get_last_error()}"))
             return
-        from pathlib import Path
-        icon_path = Path(__file__).resolve().parent.parent / "assets" / "app.ico"
-        self.icon = U.LoadImageW(None, str(icon_path), 1, 32, 32, 0x10)
+        from settings import asset_path
+        icon_path = asset_path("app.ico")
+        self.icon = U.LoadImageW(None, str(icon_path), 1, 32, 32, 0x10) if icon_path.is_file() else None
         self._keys(self.initial_bindings, self.initial_priority)
         if not self._tray(0):
             self.events.put(("tray_error", None))

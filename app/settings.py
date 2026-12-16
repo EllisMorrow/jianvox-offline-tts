@@ -33,12 +33,9 @@ DEFAULT_VOICE = "default"
 DEFAULT_STYLE = ""
 
 VOICES = {
-    "默认男声 · Audio8 原生": "default",
+    "默认声音 · Audio8 原生": "default",
     "温和女声 · 轻松自然": "zh_casual_gentle",
-    "温柔女声 · 亲切自述": "zh_female_warm",
-    "知性女声 · 沉稳抒情": "zh_dramatic_deep",
-    "清脆女声 · 干脆明快": "zh_crisp_clear",
-    "沉稳男声 · 有声书旁白": "zh_narrator_calm",
+    "沉稳男声 · 旁白叙述": "zh_narrator_calm",
 }
 VALID_VOICES = set(VOICES.values())
 VALID_BACKENDS = {"cuda", "cpu"}
