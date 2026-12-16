@@ -134,3 +134,21 @@ def test_subprocess_heavy_output_does_not_deadlock(tmp_path):
     res = prep._run_subprocess([sys.executable, "-c", "import sys; print('x'*200000); print('e'*200000, file=sys.stderr)"], timeout=15)
     assert res.returncode == 0
 
+
+def test_install_path_portability_and_rejection(tmp_path):
+    import settings
+    original, moved = tmp_path / "original", tmp_path / "moved"
+    relative = settings.stored_install_path(original / "runtime" / "python.exe", original)
+    assert relative == "runtime/python.exe"
+    assert settings.resolve_install_path(relative, moved) == (moved / "runtime" / "python.exe").resolve()
+
+    external = tmp_path / "external" / "python.exe"
+    stored = settings.stored_install_path(external, original)
+    assert Path(stored).is_absolute()
+    assert settings.resolve_install_path(stored, original) == external.resolve()
+
+    for bad in (None, "", "  ", "bad\0path"):
+        with pytest.raises(ValueError):
+            settings.resolve_install_path(bad)
+
+

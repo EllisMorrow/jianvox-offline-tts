@@ -1,5 +1,11 @@
 # 更新记录
 
+## v1.0.2 — 2026-12-17（Pre-release · 工程整理与发布一致性修正）
+
+- **发布一致性对齐**：本版不新增功能、不改动语音模型或朗读参数，仅用于对齐 `main` 源码、版本标签 `v1.0.2`、自动生成的源码归档、绿色 GitHub Actions 与最终便携发布包 `JianVox-v1.0.2-windows-x64.zip`。
+- **补齐路径安全回归测试**：将原 `test_release_setup.py` 中仍有价值的 `stored_install_path` / `resolve_install_path` 迁移与非法空路径拒绝测试迁移至 `tests/test_auto_install_pipeline.py`。
+- **验证边界说明**：全新无 Python 的 Windows 裸机从零下载 8.05 GB 的首次一键安装，以及已有完整环境的跨磁盘迁移，尚未在真实裸机上完整实测；`v0.9.1` 仍保留为最新稳定版。
+
 ## v1.0.1 — 2026-12-17（Pre-release · 审查修复版）
 
 - **六套下载源真实接入**：新增 `resolve_manifest_for_source()`，根据用户选择的官方/国内方案真实映射全部 117 个文件的下载 URL（保留固定版本与 SHA-256），安全扩展 `ALLOWED_HOSTS` 支持官方域名。
