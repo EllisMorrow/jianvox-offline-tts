@@ -13,10 +13,10 @@
   - 许可证：Apache License 2.0（底层基于 ggml，MIT License）
   - Windows CUDA 运行库（`cublas64_13.dll`、`cudart64_13.dll`、`cufft64_12.dll` 等）随 `audio.cpp` 官方预编译包按需下载。
 
-## 3. 内置预设音色参考音频
-- `assets/voices/zh_casual_gentle.wav`（源自 `Edge0-AI/Audio8_TTS` `docs/realistic-0.6b/audio/sample-19-reference.wav`）
-- `assets/voices/zh_narrator_calm.wav`（源自 `Edge0-AI/Audio8_TTS` `docs/realistic-0.6b/audio/sample-18-reference.wav`）
-- 仓库整体采用 Apache License 2.0，但上述音频为公开示例参考片段，**不代表获得 Audio8 官方背书或说话人本人的商业/独立肖像声音授权**；仅用于本软件个人离线朗读体验，请勿将其用于商业配音、冒充他人或其他未经授权用途。
+## 3. 参考音色说明
+- 本软件公开源码与 Release 客户端发布包**不再随包分发任何第三方真人示例参考音频**，默认使用 Audio8 模型内置原生声音。
+- 如用户本机在 `models/voices/` 中自行放置合法授权的参考音频（`<id>.wav` 与 `<id>.txt`），软件会自动识别并加载。
+- 历史提交说明：早期提交 `e36a44f`、`e6f4226`、`afa187b` 曾包含来自 `Edge0-AI/Audio8_TTS` 的公开示例音频，现已从当前主线与发布包中移除（按不重写公共 Git 历史原则保留原提交记录）。
 
 ## 4. Python 应用依赖（随 Windows 便携客户端打包）
 - **CustomTkinter** — MIT License

@@ -12,14 +12,8 @@ import settings
 
 
 def test_voices_catalog_and_assets():
-    assert len(settings.VOICES) == 3
     assert "default" in settings.VALID_VOICES
-    vdir = settings.voices_directory()
-    for vid in settings.VALID_VOICES:
-        if vid == "default":
-            continue
-        assert (vdir / f"{vid}.wav").is_file(), f"Missing voice wav: {vid}"
-        assert (vdir / f"{vid}.txt").is_file(), f"Missing voice transcript: {vid}"
+    assert "默认声音 · Audio8 原生" in settings.available_voices()
 
 
 def test_install_path_blocks_escape(tmp_path):

@@ -134,23 +134,47 @@ def detect_gpu_summary() -> tuple[bool, str]:
         return False, "无法读取 NVIDIA 显卡状态，请检查驱动是否正常。"
 
 
+CORE_RUNTIME_FILES = {
+    "cuda": ("audiocpp_server.exe", "ggml.dll", "ggml-base.dll", "ggml-cuda.dll", "cudart64_13.dll", "cublas64_13.dll"),
+    "cpu": ("audiocpp_server.exe", "ggml.dll", "ggml-base.dll"),
+}
+
+
+def _is_reparse_or_symlink(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        st = os.lstat(path)
+        attrs = getattr(st, "st_file_attributes", 0)
+        return bool(attrs & 0x0400)  # FILE_ATTRIBUTE_REPARSE_POINT
+    except OSError:
+        return True
+
+
 def _runtime_ready_for(backend: str) -> bool:
     rt_dir = runtime_directory(backend)
-    exe_path = server_executable(backend)
-    if not exe_path.is_file() or exe_path.is_symlink():
+    if not rt_dir.is_dir() or _is_reparse_or_symlink(rt_dir):
         return False
     marker = rt_dir / ".verified.json"
-    if marker.is_file():
-        try:
-            meta = json.loads(marker.read_text(encoding="utf-8"))
-            if meta.get("version") == AUDIO_CPP_VERSION and meta.get("backend") == backend:
-                return True
-        except (OSError, ValueError):
+    if not marker.is_file() or _is_reparse_or_symlink(marker):
+        return False
+    try:
+        meta = json.loads(marker.read_text(encoding="utf-8"))
+        if meta.get("version") != AUDIO_CPP_VERSION or meta.get("backend") != backend:
             return False
-    if backend == "cpu":
-        # Either dedicated CPU portable dir or existing CUDA runtime dir can run --backend cpu
-        return (exe_path.parent / "ggml.dll").is_file()
-    return (rt_dir / "ggml-cuda.dll").is_file() and (rt_dir / "cudart64_13.dll").is_file()
+        files = meta.get("files")
+        if not isinstance(files, dict):
+            return False
+        required = CORE_RUNTIME_FILES.get(backend, ("audiocpp_server.exe",))
+        for fname in required:
+            if fname not in files:
+                return False
+            fpath = rt_dir / fname
+            if not fpath.is_file() or _is_reparse_or_symlink(fpath):
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def get_status(backend: str = "cuda") -> dict:
@@ -199,21 +223,27 @@ def verify_integrity(backend: str = "cuda", emit=None, cancel: threading.Event |
         return False, "Audio8 模型 SHA-256 校验不匹配，文件可能已损坏，请删除后重新下载。"
 
     exe_path = server_executable(backend)
-    if not exe_path.is_file() or exe_path.is_symlink():
+    if not exe_path.is_file() or _is_reparse_or_symlink(exe_path):
         return False, f"缺少 {backend.upper()} 后端对应的 audio.cpp 推理程序。"
     rt_dir = exe_path.parent
     marker = rt_dir / ".verified.json"
-    if marker.is_file():
-        if emit:
-            emit("prepare_status", "正在校验 audio.cpp 推理引擎完整性…")
-        try:
-            meta = json.loads(marker.read_text(encoding="utf-8"))
-            expected_exe_sha = meta.get("server_sha256")
-            if expected_exe_sha and sha256_file(exe_path, cancel=cancel) != expected_exe_sha:
-                return False, "audiocpp_server.exe 校验不匹配，请重新准备推理组件。"
-        except (OSError, ValueError):
-            return False, "推理组件校验清单损坏，请重新准备。"
-    return True, f"SHA-256 完整性校验通过（Audio8 模型与 {backend.upper()} 推理引擎均完整可用）。"
+    if not marker.is_file() or _is_reparse_or_symlink(marker):
+        return False, f"缺少 {backend.upper()} 后端的可信校验记录，请点击一键准备以完成完整校验。"
+    if emit:
+        emit("prepare_status", "正在校验 audio.cpp 核心 EXE 与 DLL 完整性…")
+    try:
+        meta = json.loads(marker.read_text(encoding="utf-8"))
+        files = meta.get("files", {})
+        for fname in CORE_RUNTIME_FILES.get(backend, ("audiocpp_server.exe",)):
+            expected = files.get(fname)
+            fpath = rt_dir / fname
+            if not expected or not fpath.is_file() or _is_reparse_or_symlink(fpath):
+                return False, f"运行组件缺失关键文件或校验记录：{fname}，请重新准备。"
+            if sha256_file(fpath, cancel=cancel) != expected:
+                return False, f"运行组件文件校验失败：{fname}，请重新准备。"
+    except (OSError, ValueError):
+        return False, "推理组件校验清单损坏，请重新准备。"
+    return True, f"SHA-256 完整性校验通过（Audio8 模型与 {backend.upper()} 核心 EXE/DLL 均完整可用）。"
 
 
 def safe_extract_zip(zip_path: Path, dest_dir: Path, cancel: threading.Event | None = None) -> None:
@@ -372,49 +402,64 @@ class ModelPreparer:
 
         downloads_dir = self.base_dir / "runtime" / "_downloads"
         rt_dir = runtime_directory(self.backend)
+        staging_dir = self.base_dir / "runtime" / f"_staging_{self.backend}"
         model_path = model_file_path()
         already_done = 0
         extracted_runtime = False
 
-        for item in needed:
-            if self.cancel.is_set():
-                raise ManagerPaused("准备已暂停。")
-            if item.kind == "model":
-                dest = model_path
-                if dest.is_file() and dest.stat().st_size == item.size:
-                    self.emit("prepare_status", f"正在校验已有 {item.label} SHA-256…")
-                    if sha256_file(dest, cancel=self.cancel) == item.sha256:
-                        already_done += item.size
-                        continue
-                    dest.unlink(missing_ok=True)
-                self._download_with_resume(item, dest, already_done, total_bytes)
-                already_done += item.size
-            else:
-                zip_dest = downloads_dir / f"{item.key}.zip"
-                need_dl = True
-                if zip_dest.is_file() and zip_dest.stat().st_size == item.size:
-                    self.emit("prepare_status", f"正在校验缓存 {item.label} SHA-256…")
-                    if sha256_file(zip_dest, cancel=self.cancel) == item.sha256:
-                        need_dl = False
-                    else:
-                        zip_dest.unlink(missing_ok=True)
-                if need_dl:
-                    self._download_with_resume(item, zip_dest, already_done, total_bytes)
-                already_done += item.size
-                self.emit("prepare_status", f"正在解压 {item.label}…")
-                safe_extract_zip(zip_dest, rt_dir, cancel=self.cancel)
-                zip_dest.unlink(missing_ok=True)
-                extracted_runtime = True
+        if any(i.kind == "runtime_zip" for i in needed):
+            shutil.rmtree(staging_dir, ignore_errors=True)
+            staging_dir.mkdir(parents=True, exist_ok=True)
 
-        if extracted_runtime:
-            exe = rt_dir / "audiocpp_server.exe"
-            if not exe.is_file():
-                raise ManagerError("解压后未找到 audiocpp_server.exe，请重试。")
-            marker = rt_dir / ".verified.json"
-            marker.write_text(json.dumps({
-                "version": AUDIO_CPP_VERSION,
-                "backend": self.backend,
-                "server_sha256": sha256_file(exe, cancel=self.cancel),
-            }, indent=2), encoding="utf-8")
+        try:
+            for item in needed:
+                if self.cancel.is_set():
+                    raise ManagerPaused("准备已暂停。")
+                if item.kind == "model":
+                    dest = model_path
+                    if dest.is_file() and dest.stat().st_size == item.size:
+                        self.emit("prepare_status", f"正在校验已有 {item.label} SHA-256…")
+                        if sha256_file(dest, cancel=self.cancel) == item.sha256:
+                            already_done += item.size
+                            continue
+                        dest.unlink(missing_ok=True)
+                    self._download_with_resume(item, dest, already_done, total_bytes)
+                    already_done += item.size
+                else:
+                    zip_dest = downloads_dir / f"{item.key}.zip"
+                    need_dl = True
+                    if zip_dest.is_file() and zip_dest.stat().st_size == item.size:
+                        self.emit("prepare_status", f"正在校验缓存 {item.label} SHA-256…")
+                        if sha256_file(zip_dest, cancel=self.cancel) == item.sha256:
+                            need_dl = False
+                        else:
+                            zip_dest.unlink(missing_ok=True)
+                    if need_dl:
+                        self._download_with_resume(item, zip_dest, already_done, total_bytes)
+                    already_done += item.size
+                    self.emit("prepare_status", f"正在安全解压 {item.label} 到临时目录…")
+                    safe_extract_zip(zip_dest, staging_dir, cancel=self.cancel)
+                    zip_dest.unlink(missing_ok=True)
+                    extracted_runtime = True
+
+            if extracted_runtime:
+                self.emit("prepare_status", "正在校验解压后的核心 EXE 与 DLL…")
+                verified_files = {}
+                for fname in CORE_RUNTIME_FILES.get(self.backend, ("audiocpp_server.exe",)):
+                    fpath = staging_dir / fname
+                    if not fpath.is_file() or _is_reparse_or_symlink(fpath):
+                        raise ManagerError(f"解压后缺少核心运行文件：{fname}，已中止。")
+                    verified_files[fname] = sha256_file(fpath, cancel=self.cancel)
+                (staging_dir / ".verified.json").write_text(json.dumps({
+                    "version": AUDIO_CPP_VERSION,
+                    "backend": self.backend,
+                    "files": verified_files,
+                }, indent=2), encoding="utf-8")
+                if rt_dir.exists():
+                    shutil.rmtree(rt_dir)
+                os.replace(staging_dir, rt_dir)
+        finally:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
 
         self.emit("prepare_done", f"Audio8 模型与 {self.backend.upper()} 推理组件准备并校验完成，正在加载声音…")

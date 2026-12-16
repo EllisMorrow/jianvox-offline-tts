@@ -32,12 +32,12 @@ LEGACY_USER_SETTINGS = _APPDATA / "QwenOfflineReader"
 DEFAULT_VOICE = "default"
 DEFAULT_STYLE = ""
 
-VOICES = {
+ALL_VOICES = {
     "默认声音 · Audio8 原生": "default",
     "温和女声 · 轻松自然": "zh_casual_gentle",
     "沉稳男声 · 旁白叙述": "zh_narrator_calm",
 }
-VALID_VOICES = set(VOICES.values())
+VALID_VOICES = set(ALL_VOICES.values())
 VALID_BACKENDS = {"cuda", "cpu"}
 
 
@@ -46,10 +46,6 @@ def asset_path(*parts: str) -> Path:
     if candidate.exists():
         return candidate
     return PROJECT.joinpath("assets", *parts)
-
-
-def voices_directory() -> Path:
-    return asset_path("voices")
 
 
 def write_json(path, value):
@@ -146,6 +142,28 @@ def server_executable(backend: str = "cuda") -> Path:
         if _is_safe_file(fallback):
             return fallback
     return exe
+
+
+def voices_directory() -> Path:
+    for root in _shared_search_roots():
+        candidate = root / "models" / "voices"
+        if candidate.is_dir() and not candidate.is_symlink():
+            return candidate
+    return PROJECT / "models" / "voices"
+
+
+def available_voices() -> dict[str, str]:
+    vdir = voices_directory()
+    result = {"默认声音 · Audio8 原生": DEFAULT_VOICE}
+    for label, vid in ALL_VOICES.items():
+        if vid == DEFAULT_VOICE:
+            continue
+        if (vdir / f"{vid}.wav").is_file() and (vdir / f"{vid}.txt").is_file():
+            result[label] = vid
+    return result
+
+
+VOICES = available_voices()
 
 
 @dataclass
