@@ -82,13 +82,18 @@ def stored_install_path(path, project=PROJECT):
 
 
 def _shared_search_roots() -> list[Path]:
+    """Only allow frozen dist/ReadSkiff builds to reuse the parent dev repo's models/runtime."""
     roots = [PROJECT]
     if getattr(sys, "frozen", False):
-        # Allow portable dist/ReadSkiff/ReadSkiff.exe to reuse workspace runtime & models
-        for parent in (PROJECT.parent, PROJECT.parent.parent):
-            if parent and parent not in roots:
-                roots.append(parent)
+        if PROJECT.parent.name.lower() == "dist":
+            dev_root = PROJECT.parent.parent
+            if (dev_root / "main.py").is_file() and (dev_root / "app" / "reader_app.py").is_file():
+                roots.append(dev_root)
     return roots
+
+
+def _is_safe_file(path: Path) -> bool:
+    return path.is_file() and not path.is_symlink()
 
 
 def model_file_path() -> Path:
@@ -98,15 +103,15 @@ def model_file_path() -> Path:
             data = json.loads(install.read_text(encoding="utf-8-sig"))
             if data.get("model_path"):
                 candidate = resolve_install_path(data["model_path"])
-                if candidate.is_file():
+                if _is_safe_file(candidate):
                     return candidate
-                if candidate.is_dir() and (candidate / MODEL_FILENAME).is_file():
+                if candidate.is_dir() and _is_safe_file(candidate / MODEL_FILENAME):
                     return candidate / MODEL_FILENAME
         except (OSError, ValueError, TypeError):
             pass
     for root in _shared_search_roots():
         candidate = root / "models" / "audio8" / MODEL_FILENAME
-        if candidate.is_file():
+        if _is_safe_file(candidate):
             return candidate
     return PROJECT / "models" / "audio8" / MODEL_FILENAME
 
@@ -115,26 +120,35 @@ def model_directory() -> Path:
     return model_file_path().parent
 
 
-def runtime_directory() -> Path:
+def runtime_directory(backend: str = "cuda") -> Path:
+    subdir = "audio_cpp_cpu" if backend == "cpu" else "audio_cpp"
     install = LOCAL / "install.json"
-    if install.exists():
+    if install.exists() and backend != "cpu":
         try:
             data = json.loads(install.read_text(encoding="utf-8-sig"))
             if data.get("runtime_path"):
                 candidate = resolve_install_path(data["runtime_path"])
-                if (candidate / "audiocpp_server.exe").is_file():
+                if _is_safe_file(candidate / "audiocpp_server.exe"):
                     return candidate
         except (OSError, ValueError, TypeError):
             pass
     for root in _shared_search_roots():
-        candidate = root / "runtime" / "audio_cpp"
-        if (candidate / "audiocpp_server.exe").is_file():
+        candidate = root / "runtime" / subdir
+        if _is_safe_file(candidate / "audiocpp_server.exe"):
             return candidate
-    return PROJECT / "runtime" / "audio_cpp"
+    return PROJECT / "runtime" / subdir
 
 
-def server_executable() -> Path:
-    return runtime_directory() / "audiocpp_server.exe"
+def server_executable(backend: str = "cuda") -> Path:
+    exe = runtime_directory(backend) / "audiocpp_server.exe"
+    if _is_safe_file(exe):
+        return exe
+    # If CPU backend is selected on a machine that already has the CUDA runtime, it can run --backend cpu too.
+    if backend == "cpu":
+        fallback = runtime_directory("cuda") / "audiocpp_server.exe"
+        if _is_safe_file(fallback):
+            return fallback
+    return exe
 
 
 @dataclass

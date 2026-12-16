@@ -666,7 +666,7 @@ class ReaderUI:
         self.label(about, f"关于 · {APP_NAME} v{VERSION}", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
         self.label(about, f"{APP_SLOGAN} Windows 离线语音朗读客户端（Audio8 TTS + audio.cpp），支持全局划词朗读与 MP3 导出。",
                    11, color=MUTED, wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
-        app.about_link = self.button(about, "原项目仓库参考", lambda: webbrowser.open(
-            "https://github.com/EllisMorrow/jianvox-offline-tts"), width=155, height=34
+        app.about_link = self.button(about, "GitHub 项目主页", lambda: webbrowser.open(
+            "https://github.com/EllisMorrow/readskiff"), width=155, height=34
         )
         app.about_link.pack(anchor="w", padx=18, pady=(0, 16))

@@ -50,3 +50,12 @@ def test_manifest_urls_https_and_whitelisted():
         model_manager._validate_url(item.url)
         assert len(item.sha256) == 64
         assert item.size > 0
+
+
+def test_cpu_backend_manifest_is_cuda_free():
+    for item in model_manager.CPU_RUNTIME_ITEMS:
+        assert "cuda" not in item.url.lower()
+        assert "cpu" in item.url.lower()
+    assert len(model_manager.CPU_RUNTIME_ITEMS) == 1
+    assert model_manager.CPU_RUNTIME_ITEMS[0].size < 50_000_000
+

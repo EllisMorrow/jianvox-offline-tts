@@ -62,7 +62,7 @@ class ExportPlanTests(unittest.TestCase):
                 plan = build_export_plan(["公开的测试文字。" * 25] * 20,
                                          Path(tmp) / "音频.mp3", chaptered=True)
                 self.assertGreater(len(plan.chapters), 1)
-                wave = np.sin(np.arange(24000, dtype=np.float32) * .02) * .1
+                wave = np.sin(np.arange(44100, dtype=np.float32) * .02) * .1
                 with self.assertRaises(failure):
                     for chapter in plan.chapters:
                         with MP3Export(chapter.target) as export:

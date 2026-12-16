@@ -109,7 +109,7 @@ class App:
         if demo:
             self.text.insert("1.0", f"{APP_SLOGAN}\n\n选中一段文字，按下快捷键，即可开始离线朗读。\n\n你也可以将文章粘贴在这里，调整语速，然后导出为 MP3。所有示例内容仅用于展示界面。")
             self.update_counter()
-        st = model_manager.get_status()
+        st = model_manager.get_status(self.preferences.compute_backend)
         auto_load = self.preferences.model_enabled and st["ready"]
         if not preview and self.preferences.model_enabled and not st["ready"]:
             self.status.set("尚未准备 Audio8 模型或推理组件，请打开“设置 → 模型管理”一键准备。")
@@ -364,7 +364,7 @@ class App:
         self.root.clipboard_clear()
         self.root.clipboard_append(
             f"ReadSkiff {VERSION}\nPython {platform.python_version()}\n"
-            f"Platform: {sys.platform}\nBackend: {self.preferences.compute_backend}\nModel ready: {ready}\n"
+            f"Platform: {sys.platform}\nBackend: {getattr(self.preferences, 'compute_backend', 'cuda')}\nModel ready: {ready}\n"
             f"Last error: {self.last_issue or 'none'}")
         self.status.set("已复制诊断摘要；不含正文、路径或生成记录。")
 
@@ -428,21 +428,22 @@ class App:
         self.events.put(("gpu_detected", summary))
 
     def refresh_model_status(self):
-        st = model_manager.get_status()
+        backend = self.preferences.compute_backend
+        st = model_manager.get_status(backend)
         if st["ready"]:
-            self.model_mgmt_status.set("状态：Audio8 模型与 audio.cpp 推理组件已完整就绪。")
-            if not self.preparing_model:
+            self.model_mgmt_status.set(f"状态：Audio8 模型与 {backend.upper()} 推理组件已就绪。")
+            if not self.preparing_model and hasattr(self, "prepare_button"):
                 self.prepare_button.configure(text="重新校验组件")
                 self.prepare_progress.set(1.0)
-                self.prepare_detail.set("本地模型与运行组件均已就绪，离线朗读无需联网。")
+                self.prepare_detail.set("本地模型与运行组件均已就绪，离线朗读无需联网；点击可重新校验 SHA-256。")
         else:
             missing = []
             if not st["runtime_ok"]:
-                missing.append("audio.cpp 推理组件")
+                missing.append(f"audio.cpp ({backend.upper()}) 推理组件")
             if not st["model_ok"]:
                 missing.append("Audio8 模型文件")
             self.model_mgmt_status.set("状态：缺少 " + "、".join(missing) + "。")
-            if not self.preparing_model:
+            if not self.preparing_model and hasattr(self, "prepare_button"):
                 self.prepare_button.configure(text="一键准备模型")
                 self.prepare_progress.set(0.0)
                 self.prepare_detail.set("点击“一键准备模型”将通过 HTTPS 自动下载并校验缺失组件，支持断点续传。")
@@ -457,11 +458,13 @@ class App:
         self.delete_model_button.configure(state="disabled")
         self.prepare_progress.set(0.0)
         self.prepare_detail.set("正在检查磁盘空间并连接官方下载源…")
+        backend = self.preferences.compute_backend
 
         def work():
             preparer = model_manager.ModelPreparer(
                 lambda kind, data: self.events.put((kind, data)),
                 cancel=self.prepare_cancel,
+                backend=backend,
             )
             try:
                 preparer.run()
@@ -518,9 +521,10 @@ class App:
         backend = BACKEND_CHOICES.get(choice, "cuda")
         self.preferences.compute_backend = backend
         self.persist()
+        self.refresh_model_status()
         if self.reader:
             self.reader.compute_backend = backend
-            if self.reader.model_enabled and not self.reader.loading:
+            if self.reader.model_enabled and not self.reader.loading and model_manager.get_status(backend)["ready"]:
                 try:
                     self.reader.restart()
                     self.status.set(f"已切换计算后端为 {choice}，正在重新加载模型…")

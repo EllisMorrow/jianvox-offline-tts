@@ -28,7 +28,7 @@ class GainTests(unittest.TestCase):
         np.testing.assert_allclose(apply_volume(wave, 1.5), wave * 10**(9/20))
 
     def test_boost_control_reaches_requested_rms_decibels(self):
-        wave = (.05*np.sin(2*np.pi*220*np.arange(24000)/24000)).astype(np.float32)
+        wave = (.05*np.sin(2*np.pi*220*np.arange(44100)/44100)).astype(np.float32)
         baseline = np.sqrt(np.mean(wave**2))
         for volume, expected_db in ((1, 0), (1.25, 4.5), (1.5, 9)):
             boosted = apply_volume(wave, volume)
@@ -61,12 +61,12 @@ class GainTests(unittest.TestCase):
         np.testing.assert_allclose(output[:, 0], wave * .5)
 
     def test_export_pipeline_uses_current_boost_in_decodable_mp3(self):
-        wave = (.2 * np.sin(2*np.pi*220*np.arange(24000)/24000)).astype(np.float32)
+        wave = (.2 * np.sin(2*np.pi*220*np.arange(44100)/44100)).astype(np.float32)
 
         class Model:
             def stream(self, *args, **kwargs):
                 for offset in range(0, len(wave), 3000):
-                    yield wave[offset:offset+3000], 24000, {}
+                    yield wave[offset:offset+3000], 44100, {}
 
         reader = Reader.__new__(Reader)
         reader.events = queue.Queue()
@@ -88,7 +88,7 @@ class GainTests(unittest.TestCase):
                 writer.commit(lambda: True)
             decoded, rate = sf.read(target)
             original, _ = sf.read(baseline)
-            self.assertEqual(rate, 24000)
+            self.assertEqual(rate, 44100)
             self.assertAlmostEqual(len(decoded)/rate, 1, delta=.1)
             # Compare encoded output with encoded output: MP3 encoding itself
             # slightly changes level and must not be mistaken for lost gain.
@@ -97,7 +97,7 @@ class GainTests(unittest.TestCase):
             self.assertEqual(set(Path(folder).iterdir()), {target, baseline})
 
     def test_volume_change_during_export_reaches_later_encoded_audio(self):
-        wave = (.05*np.sin(2*np.pi*220*np.arange(24000)/24000)).astype(np.float32)
+        wave = (.05*np.sin(2*np.pi*220*np.arange(44100)/44100)).astype(np.float32)
         reader = Reader.__new__(Reader)
         reader.events = queue.Queue()
         reader.lock = threading.Lock()
@@ -107,9 +107,9 @@ class GainTests(unittest.TestCase):
 
         class Model:
             def stream(self, *args, **kwargs):
-                yield wave, 24000, {}
+                yield wave, 44100, {}
                 reader.audio.set_volume(1.5)
-                yield wave, 24000, {}
+                yield wave, 44100, {}
 
         request = Request(1, ["导出中音量调整测试。"], "serena", "", time.perf_counter())
         with tempfile.TemporaryDirectory() as folder:

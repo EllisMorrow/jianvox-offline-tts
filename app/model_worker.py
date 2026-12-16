@@ -162,8 +162,8 @@ class ModelClient:
 
     def __init__(self, model_path=None, *, timings=None, server_path=None, backend="cuda"):
         self.model_path = Path(model_path) if model_path else model_file_path()
-        self.server_path = Path(server_path) if server_path else server_executable()
         self.backend = backend if backend in {"cuda", "cpu"} else "cuda"
+        self.server_path = Path(server_path) if server_path else server_executable(self.backend)
         self.timings = timings or ModelTimings()
         self._process = None
         self._job = None
@@ -182,16 +182,19 @@ class ModelClient:
 
     def _resolve_server_exe(self) -> Path:
         path = Path(self.server_path)
-        if path.is_file():
+        if path.is_file() and not path.is_symlink():
             return path
-        return server_executable()
+        return server_executable(self.backend)
 
     def _health_ok(self) -> bool:
         if not self._port:
             return False
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{self._port}/health", timeout=1.5) as resp:
-                return resp.status == 200
+            with urllib.request.urlopen(f"http://127.0.0.1:{self._port}/v1/models", timeout=1.5) as resp:
+                if resp.status != 200:
+                    return False
+                data = json.loads(resp.read().decode("utf-8"))
+                return any(m.get("id") == self.MODEL_ID and m.get("loaded") for m in data.get("data", []))
         except Exception:
             return False
 

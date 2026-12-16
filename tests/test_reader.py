@@ -143,8 +143,8 @@ class ReaderTests(unittest.TestCase):
             talker_graph = SimpleNamespace(cache_position=SimpleNamespace(item=lambda: 100), max_seq_len=2048)
             def stream(self, text, speaker, style, active=None):
                 self.text = text
-                yield np.ones(12000, dtype=np.float32), 24000, {}
-                yield np.ones(6000, dtype=np.float32), 24000, {}
+                yield np.ones(12000, dtype=np.float32), 44100, {}
+                yield np.ones(6000, dtype=np.float32), 44100, {}
 
         reader = Reader.__new__(Reader)
         reader.events = queue.Queue()
@@ -172,7 +172,7 @@ class ReaderTests(unittest.TestCase):
                 self.reader = reader
 
             def stream(self, text, speaker, style, active=None):
-                yield np.ones(12000, dtype=np.float32), 24000, {}
+                yield np.ones(12000, dtype=np.float32), 44100, {}
                 self.reader.stop()
 
         reader = Reader.__new__(Reader)
@@ -229,7 +229,7 @@ class ReaderTests(unittest.TestCase):
         out = np.ones((10, 1), dtype=np.float32)
         audio.callback(out, 10, None, SimpleNamespace(output_underflow=False))
         self.assertTrue((out == 0).all())
-        self.assertEqual(audio.seconds(), 30 / 24000)
+        self.assertEqual(audio.seconds(), 30 / 44100)
         self.assertFalse(audio.toggle_pause())
         audio.callback(out, 10, None, SimpleNamespace(output_underflow=False))
         self.assertTrue((out == .5).all())

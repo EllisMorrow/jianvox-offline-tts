@@ -17,7 +17,7 @@ from reader_core import split_text
 
 class ExportTests(unittest.TestCase):
     def wave(self):
-        return np.sin(2*np.pi*220*np.arange(24000)/24000).astype(np.float32)*.3
+        return np.sin(2*np.pi*220*np.arange(44100)/44100).astype(np.float32)*.3
 
     def test_streaming_mp3_is_decodable_and_no_temporary_remains(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -168,7 +168,7 @@ class ExportTests(unittest.TestCase):
     def test_process_crash_releases_temporary_audio(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "audio.mp3"
-            script = "import os,sys,numpy as np; from mp3_export import MP3Export; e=MP3Export(sys.argv[1]); e.__enter__(); e.write(np.ones(24000,dtype='float32')*.1); os._exit(7)"
+            script = "import os,sys,numpy as np; from mp3_export import MP3Export; e=MP3Export(sys.argv[1]); e.__enter__(); e.write(np.ones(44100,dtype='float32')*.1); os._exit(7)"
             result = subprocess.run([sys.executable, "-B", "-c", script, str(path)], timeout=10)
             self.assertEqual(result.returncode, 7)
             self.assertEqual(list(Path(tmp).iterdir()), [])

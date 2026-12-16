@@ -132,7 +132,7 @@ class AudioOutputTests(unittest.TestCase):
         self.assertEqual(output.ensure_available(.5), "A")
         options = backend.streams[0].options
         self.assertEqual((options["samplerate"], options["channels"], options["dtype"]),
-                         (24000, 1, "float32"))
+                         (44100, 1, "float32"))
         self.assertTrue(options["extra_settings"]["auto_convert"])
         self.assertTrue(output.close())
         self.assertTrue(endpoint.closed)

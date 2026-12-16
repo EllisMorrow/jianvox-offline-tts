@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -35,9 +37,18 @@ class DownloadItem:
     kind: str  # "model" or "runtime_zip"
 
 
-MANIFEST: tuple[DownloadItem, ...] = (
+MODEL_ITEM = DownloadItem(
+    key="audio8_model",
+    label=MODEL_DISPLAY_NAME,
+    url=f"https://huggingface.co/audio-cpp/Audio8-TTS-Realistic-0.6b-GGUF/resolve/main/{MODEL_FILENAME}",
+    size=1429460800,
+    sha256="e8a2402b50341b12316f94e78afd8b69d38010c5d3ba3878d64ca8f9ea90a930",
+    kind="model",
+)
+
+CUDA_RUNTIME_ITEMS: tuple[DownloadItem, ...] = (
     DownloadItem(
-        key="audio_cpp_bin",
+        key="audio_cpp_bin_cuda",
         label=f"audio.cpp {AUDIO_CPP_VERSION} 推理引擎 (CUDA 13.3)",
         url=f"https://github.com/0xShug0/audio.cpp/releases/download/{AUDIO_CPP_VERSION}/audio-{AUDIO_CPP_VERSION}-bin-windows-x64-cuda13.3.zip",
         size=287408835,
@@ -52,15 +63,20 @@ MANIFEST: tuple[DownloadItem, ...] = (
         sha256="995d2dc2525d7672cb3b763efa6448939a5a0ad9bd23b8ddf977f03a0a993472",
         kind="runtime_zip",
     ),
+)
+
+CPU_RUNTIME_ITEMS: tuple[DownloadItem, ...] = (
     DownloadItem(
-        key="audio8_model",
-        label=MODEL_DISPLAY_NAME,
-        url=f"https://huggingface.co/audio-cpp/Audio8-TTS-Realistic-0.6b-GGUF/resolve/main/{MODEL_FILENAME}",
-        size=1429460800,
-        sha256="e8a2402b50341b12316f94e78afd8b69d38010c5d3ba3878d64ca8f9ea90a930",
-        kind="model",
+        key="audio_cpp_bin_cpu",
+        label=f"audio.cpp {AUDIO_CPP_VERSION} 推理引擎 (CPU 便携版)",
+        url=f"https://github.com/0xShug0/audio.cpp/releases/download/{AUDIO_CPP_VERSION}/audio-{AUDIO_CPP_VERSION}-bin-windows-x64-cpu-portable.zip",
+        size=41084349,
+        sha256="a124ca7aa72a06384d69088bd8473320f45f787d2446cc34e975db6d57b49786",
+        kind="runtime_zip",
     ),
 )
+
+MANIFEST: tuple[DownloadItem, ...] = CUDA_RUNTIME_ITEMS + CPU_RUNTIME_ITEMS + (MODEL_ITEM,)
 
 
 class ManagerError(RuntimeError):
@@ -97,7 +113,7 @@ def detect_gpu_summary() -> tuple[bool, str]:
     """Quick, non-intrusive NVIDIA GPU detection via nvidia-smi."""
     smi = shutil.which("nvidia-smi")
     if not smi:
-        return False, "未检测到 NVIDIA 驱动（nvidia-smi 不可用），可尝试切换 CPU 后端。"
+        return False, "未检测到 NVIDIA 驱动（nvidia-smi 不可用），可切换 CPU 后端独立运行。"
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     try:
         out = subprocess.check_output(
@@ -118,16 +134,35 @@ def detect_gpu_summary() -> tuple[bool, str]:
         return False, "无法读取 NVIDIA 显卡状态，请检查驱动是否正常。"
 
 
-def get_status() -> dict:
+def _runtime_ready_for(backend: str) -> bool:
+    rt_dir = runtime_directory(backend)
+    exe_path = server_executable(backend)
+    if not exe_path.is_file() or exe_path.is_symlink():
+        return False
+    marker = rt_dir / ".verified.json"
+    if marker.is_file():
+        try:
+            meta = json.loads(marker.read_text(encoding="utf-8"))
+            if meta.get("version") == AUDIO_CPP_VERSION and meta.get("backend") == backend:
+                return True
+        except (OSError, ValueError):
+            return False
+    if backend == "cpu":
+        # Either dedicated CPU portable dir or existing CUDA runtime dir can run --backend cpu
+        return (exe_path.parent / "ggml.dll").is_file()
+    return (rt_dir / "ggml-cuda.dll").is_file() and (rt_dir / "cudart64_13.dll").is_file()
+
+
+def get_status(backend: str = "cuda") -> dict:
     """Fast status check without hashing multi-GB files on every launch."""
     model_path = model_file_path()
-    rt_dir = runtime_directory()
-    exe_path = server_executable()
-    model_ok = model_path.is_file() and model_path.stat().st_size == MANIFEST[2].size
-    runtime_ok = exe_path.is_file() and (rt_dir / "ggml-cuda.dll").is_file() and (rt_dir / "cudart64_13.dll").is_file()
+    rt_dir = runtime_directory(backend)
+    model_ok = model_path.is_file() and not model_path.is_symlink() and model_path.stat().st_size == MODEL_ITEM.size
+    runtime_ok = _runtime_ready_for(backend)
     return {
+        "backend": backend,
         "model_name": MODEL_DISPLAY_NAME,
-        "model_size": MANIFEST[2].size,
+        "model_size": MODEL_ITEM.size,
         "model_path": model_path,
         "model_ok": model_ok,
         "runtime_dir": rt_dir,
@@ -152,8 +187,36 @@ def sha256_file(path: Path, cancel: threading.Event | None = None) -> str:
     return h.hexdigest().lower()
 
 
+def verify_integrity(backend: str = "cuda", emit=None, cancel: threading.Event | None = None) -> tuple[bool, str]:
+    """Perform real SHA-256 verification on local model and runtime executable."""
+    model_path = model_file_path()
+    if not model_path.is_file() or model_path.is_symlink():
+        return False, "缺少本地 Audio8 模型文件。"
+    if emit:
+        emit("prepare_status", "正在校验 Audio8 模型 SHA-256 完整性…")
+    actual_model = sha256_file(model_path, cancel=cancel)
+    if actual_model != MODEL_ITEM.sha256:
+        return False, "Audio8 模型 SHA-256 校验不匹配，文件可能已损坏，请删除后重新下载。"
+
+    exe_path = server_executable(backend)
+    if not exe_path.is_file() or exe_path.is_symlink():
+        return False, f"缺少 {backend.upper()} 后端对应的 audio.cpp 推理程序。"
+    rt_dir = exe_path.parent
+    marker = rt_dir / ".verified.json"
+    if marker.is_file():
+        if emit:
+            emit("prepare_status", "正在校验 audio.cpp 推理引擎完整性…")
+        try:
+            meta = json.loads(marker.read_text(encoding="utf-8"))
+            expected_exe_sha = meta.get("server_sha256")
+            if expected_exe_sha and sha256_file(exe_path, cancel=cancel) != expected_exe_sha:
+                return False, "audiocpp_server.exe 校验不匹配，请重新准备推理组件。"
+        except (OSError, ValueError):
+            return False, "推理组件校验清单损坏，请重新准备。"
+    return True, f"SHA-256 完整性校验通过（Audio8 模型与 {backend.upper()} 推理引擎均完整可用）。"
+
+
 def safe_extract_zip(zip_path: Path, dest_dir: Path, cancel: threading.Event | None = None) -> None:
-    import stat
     MAX_TOTAL_BYTES = 2_600_000_000  # 2.6 GB guard against zip bombs
     MAX_FILE_BYTES = 1_100_000_000   # 1.1 GB per single extracted file
     dest_root = dest_dir.resolve()
@@ -163,7 +226,6 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path, cancel: threading.Event | N
         for info in zf.infolist():
             if cancel is not None and cancel.is_set():
                 raise ManagerPaused("解压已暂停。")
-            # Reject Unix symlinks inside ZIP archives
             unix_mode = info.external_attr >> 16
             if stat.S_ISLNK(unix_mode):
                 raise ManagerError(f"压缩包包含不允许的符号链接：{info.filename}")
@@ -194,7 +256,7 @@ def delete_model_files() -> bool:
     part_path = model_path.with_name(model_path.name + ".part")
     removed = False
     for p in (model_path, part_path):
-        if p.is_file():
+        if p.is_file() and not p.is_symlink():
             p.unlink()
             removed = True
     return removed
@@ -203,10 +265,11 @@ def delete_model_files() -> bool:
 class ModelPreparer:
     """Resumable, cancellable downloader & verifier for Audio8 and audio.cpp."""
 
-    def __init__(self, emit, cancel: threading.Event | None = None, *, base_dir: Path | None = None):
+    def __init__(self, emit, cancel: threading.Event | None = None, *, base_dir: Path | None = None, backend: str = "cuda"):
         self.emit = emit
         self.cancel = cancel or threading.Event()
         self.base_dir = Path(base_dir).resolve() if base_dir else PROJECT
+        self.backend = backend if backend in {"cuda", "cpu"} else "cuda"
         self.curl = shutil.which("curl.exe") or shutil.which("curl")
         self._proc = None
 
@@ -221,6 +284,8 @@ class ModelPreparer:
         cmd = [
             self.curl,
             "-fSL",
+            "--proto", "=https",
+            "--proto-redir", "=https",
             "-C", "-",
             "--connect-timeout", "20",
             "--retry", "3",
@@ -273,7 +338,7 @@ class ModelPreparer:
         if not part.is_file() or part.stat().st_size != item.size:
             raise ManagerError(f"{item.label} 文件大小不匹配，可能下载不完整，请重试。")
 
-        self.emit("prepare_status", f"正在校验 {item.label} 完整性…")
+        self.emit("prepare_status", f"正在校验 {item.label} SHA-256 完整性…")
         actual = sha256_file(part, cancel=self.cancel)
         if actual != item.sha256:
             part.unlink(missing_ok=True)
@@ -281,29 +346,35 @@ class ModelPreparer:
         os.replace(part, dest)
 
     def run(self) -> None:
-        status = get_status()
+        status = get_status(self.backend)
         needed: list[DownloadItem] = []
+        runtime_items = CPU_RUNTIME_ITEMS if self.backend == "cpu" else CUDA_RUNTIME_ITEMS
         if not status["runtime_ok"]:
-            needed.extend([MANIFEST[0], MANIFEST[1]])
+            needed.extend(runtime_items)
         if not status["model_ok"]:
-            needed.append(MANIFEST[2])
+            needed.append(MODEL_ITEM)
 
         if not needed:
-            self.emit("prepare_done", "模型与推理组件均已完整就绪。")
+            ok, msg = verify_integrity(self.backend, emit=self.emit, cancel=self.cancel)
+            if not ok:
+                raise ManagerError(msg)
+            self.emit("prepare_done", msg)
             return
 
         total_bytes = sum(item.size for item in needed)
         free_bytes = shutil.disk_usage(self.base_dir).free
-        required_bytes = total_bytes + (1536 * 1024 * 1024 if any(i.kind == "runtime_zip" for i in needed) else 256 * 1024 * 1024)
+        extra = (1536 if self.backend == "cuda" else 256) * 1024 * 1024
+        required_bytes = total_bytes + extra
         if free_bytes < required_bytes:
             raise ManagerError(
                 f"磁盘空间不足：需要至少 {format_size(required_bytes)}，当前仅剩 {format_size(free_bytes)}。"
             )
 
         downloads_dir = self.base_dir / "runtime" / "_downloads"
-        rt_dir = runtime_directory()
+        rt_dir = runtime_directory(self.backend)
         model_path = model_file_path()
         already_done = 0
+        extracted_runtime = False
 
         for item in needed:
             if self.cancel.is_set():
@@ -311,17 +382,39 @@ class ModelPreparer:
             if item.kind == "model":
                 dest = model_path
                 if dest.is_file() and dest.stat().st_size == item.size:
-                    already_done += item.size
-                    continue
+                    self.emit("prepare_status", f"正在校验已有 {item.label} SHA-256…")
+                    if sha256_file(dest, cancel=self.cancel) == item.sha256:
+                        already_done += item.size
+                        continue
+                    dest.unlink(missing_ok=True)
                 self._download_with_resume(item, dest, already_done, total_bytes)
                 already_done += item.size
             else:
                 zip_dest = downloads_dir / f"{item.key}.zip"
-                if not (zip_dest.is_file() and zip_dest.stat().st_size == item.size):
+                need_dl = True
+                if zip_dest.is_file() and zip_dest.stat().st_size == item.size:
+                    self.emit("prepare_status", f"正在校验缓存 {item.label} SHA-256…")
+                    if sha256_file(zip_dest, cancel=self.cancel) == item.sha256:
+                        need_dl = False
+                    else:
+                        zip_dest.unlink(missing_ok=True)
+                if need_dl:
                     self._download_with_resume(item, zip_dest, already_done, total_bytes)
                 already_done += item.size
                 self.emit("prepare_status", f"正在解压 {item.label}…")
                 safe_extract_zip(zip_dest, rt_dir, cancel=self.cancel)
                 zip_dest.unlink(missing_ok=True)
+                extracted_runtime = True
 
-        self.emit("prepare_done", "Audio8 模型与推理组件准备完成，正在加载声音…")
+        if extracted_runtime:
+            exe = rt_dir / "audiocpp_server.exe"
+            if not exe.is_file():
+                raise ManagerError("解压后未找到 audiocpp_server.exe，请重试。")
+            marker = rt_dir / ".verified.json"
+            marker.write_text(json.dumps({
+                "version": AUDIO_CPP_VERSION,
+                "backend": self.backend,
+                "server_sha256": sha256_file(exe, cancel=self.cancel),
+            }, indent=2), encoding="utf-8")
+
+        self.emit("prepare_done", f"Audio8 模型与 {self.backend.upper()} 推理组件准备并校验完成，正在加载声音…")
