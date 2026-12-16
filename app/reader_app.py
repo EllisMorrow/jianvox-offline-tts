@@ -489,6 +489,16 @@ class App:
         if self.res_preparing:
             self.show_error("正在下载或校验资源，请先暂停后再更改数据目录。")
             return
+        st = resource_manager.get_resource_status()
+        if st["ready"]:
+            messagebox.showinfo(
+                "数据目录保护提示",
+                f"当前数据目录（{st['data_root']}）已存在完整可用的模型与私有 Python 推理环境。\n\n"
+                "为防止直接切换目录导致原有运行环境失效或触发重新下载 8 GB 资源，软件已保护当前目录。\n"
+                "如需迁移到其他磁盘，请在关闭程序后先备份所需数据，或在全新空目录重新执行一键准备。",
+                parent=self.root,
+            )
+            return
         chosen = filedialog.askdirectory(parent=self.root, title="选择聆笺统一数据目录", initialdir=str(get_data_root()))
         if not chosen:
             return
@@ -898,6 +908,8 @@ class App:
 
     def exit(self):
         self.closed = True
+        if self.res_cancel is not None:
+            self.res_cancel.set()
         self.save_playback()
         if self.reader:
             self.reader.close()

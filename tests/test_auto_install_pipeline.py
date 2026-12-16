@@ -101,3 +101,36 @@ def test_offline_install_failure_does_not_write_install_json(tmp_path):
     with pytest.raises(RuntimeError, match="离线依赖安装失败"):
         prep._ensure_venv_and_deps(base_py, downloads)
     assert not (data_root / "config" / "install.json").exists()
+
+
+def test_resolve_manifest_actually_rewrites_urls_for_all_6_sources():
+    mpath = ROOT / "scripts" / "download_manifest.json"
+    raw = json.loads(mpath.read_text(encoding="utf-8"))
+    assert len(raw["files"]) == 117
+
+    hf_m = resource_manager.resolve_manifest_for_source(raw, "official_hf")
+    model_hf = next(f for f in hf_m["files"] if f["path"].endswith("Qwen3-TTS-12Hz-1.7B-CustomVoice/model.safetensors"))
+    torch_hf = next(f for f in hf_m["files"] if "torch-2.7.1+cu128" in f["path"])
+    py_hf = next(f for f in hf_m["files"] if f["path"].endswith("python-3.12.10-amd64.exe"))
+    assert model_hf["urls"][0].startswith("https://huggingface.co/")
+    assert torch_hf["urls"][0].startswith("https://download.pytorch.org/")
+    assert py_hf["urls"][0].startswith("https://www.python.org/")
+
+    nju_m = resource_manager.resolve_manifest_for_source(raw, "cn_edu")
+    model_nju = next(f for f in nju_m["files"] if f["path"].endswith("Qwen3-TTS-12Hz-1.7B-CustomVoice/model.safetensors"))
+    torch_nju = next(f for f in nju_m["files"] if "torch-2.7.1+cu128" in f["path"])
+    assert model_nju["urls"][0].startswith("https://modelscope.cn/")
+    assert torch_nju["urls"][0].startswith("https://mirrors.nju.edu.cn/")
+
+    for key in resource_manager.SOURCE_PROFILES:
+        res = resource_manager.resolve_manifest_for_source(raw, key)
+        assert len(res["files"]) == 117
+        assert all(f["urls"] and f["sha256"] for f in res["files"])
+
+
+def test_subprocess_heavy_output_does_not_deadlock(tmp_path):
+    prep = resource_manager.ResourcePreparer(lambda *_: None, data_root=tmp_path)
+    # Emit >256 KB of stdout + stderr to prove zero pipe-buffer deadlock
+    res = prep._run_subprocess([sys.executable, "-c", "import sys; print('x'*200000); print('e'*200000, file=sys.stderr)"], timeout=15)
+    assert res.returncode == 0
+

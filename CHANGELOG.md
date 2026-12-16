@@ -1,5 +1,12 @@
 # 更新记录
 
+## v1.0.1 — 2026-12-17（Pre-release · 审查修复版）
+
+- **六套下载源真实接入**：新增 `resolve_manifest_for_source()`，根据用户选择的官方/国内方案真实映射全部 117 个文件的下载 URL（保留固定版本与 SHA-256），安全扩展 `ALLOWED_HOSTS` 支持官方域名。
+- **下载进度与子进程修复**：统一 `Downloader` 与资源管理界面的 `done`/`total`/`speed`/`eta` 进度字段；消除安装子进程管道缓冲死锁并在退出时安全取消后台任务。
+- **数据目录保护与损坏修复**：已有完整环境时保护数据目录不被误切至空目录；`get_resource_status(data_root)` 严格校验模型核心文件（含 `speech_tokenizer`），损坏时自动进入修复流程。
+- **CI 修复**：适配 `tests/smoke_ui.py` 至 14 套圆形 `Aa` 主题预览，确保远程 GitHub Actions 全绿通过。
+
 ## v1.0.0 — 2026-12-17（Pre-release · Windows EXE 与内置资源管理）
 
 - **EXE 与 Python 双入口**：新增独立便携 Windows x64 客户端 `JianVox.exe`（约 33.7 MB，不含模型与 PyTorch），保留 `python main.py` 源码入口；通过自包含 `app/worker_entry.py` 本地进程 IPC 驱动私有 Python 3.12 推理环境，双入口共用同一套模型与配置。

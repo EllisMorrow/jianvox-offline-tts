@@ -21,7 +21,9 @@ from urllib.parse import urlsplit
 BASE = Path(__file__).resolve().parent
 ALLOWED_HOSTS = {
     "modelscope.cn", "www.modelscope.cn", "mirrors.aliyun.com",
-    "mirrors.huaweicloud.com", "mirrors.nju.edu.cn",
+    "mirrors.huaweicloud.com", "mirrors.nju.edu.cn", "repo.huaweicloud.com",
+    "huggingface.co", "cdn-lfs.hf.co", "cdn-lfs-us-1.hf.co", "cdn-lfs-eu-1.hf.co",
+    "www.python.org", "pypi.org", "files.pythonhosted.org", "download.pytorch.org",
 }
 
 

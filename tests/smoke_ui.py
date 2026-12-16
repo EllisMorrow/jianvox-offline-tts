@@ -143,14 +143,14 @@ with patch.object(ctk.CTk, "mainloop"), patch("reader_app.clear_legacy_artifacts
                     ctk.AppearanceModeTracker.init_appearance_mode()
                     app.root.update()
                     assert ctk.get_appearance_mode() == appearance
-                    assert app.text._textbox.cget("background").lower() == PANEL[mode].lower()
+                    assert app.text._textbox.cget("background").lower() == PALETTES["lavender"]["PANEL"][mode].lower()
                     assert app.text is original_editor and app.reader is original_reader
                     assert app.exporting and app.text.get("1.0", "end").strip()
             with patch("darkdetect.theme", return_value="Dark"):
                 ctk.AppearanceModeTracker.init_appearance_mode()
                 app.root.update()
                 assert ctk.get_appearance_mode() == "Dark"
-                assert app.text._textbox.cget("background").lower() == PANEL[1].lower()
+                assert app.text._textbox.cget("background").lower() == PALETTES["lavender"]["PANEL"][1].lower()
                 assert app.preferences.theme == "system"
             original_text = app.text.get("1.0", "end-1c")
             app.text.edit_separator()
@@ -164,7 +164,7 @@ with patch.object(ctk.CTk, "mainloop"), patch("reader_app.clear_legacy_artifacts
                     with patch("darkdetect.theme", return_value=appearance):
                         app.theme_menu._dropdown_callback(choice)
                         ctk.AppearanceModeTracker.init_appearance_mode()
-                        app.palette_menu._dropdown_callback(palette_label)
+                        app.select_palette_key(palette_id)
                         app.root.update()
                         colors = PALETTES[palette_id]
                         assert app.preferences.color_theme == palette_id
@@ -179,7 +179,7 @@ with patch.object(ctk.CTk, "mainloop"), patch("reader_app.clear_legacy_artifacts
                         assert app.text.get("1.0", "end-1c") == expected_text
             app.text.edit_undo()
             assert app.text.get("1.0", "end-1c") == original_text, "Palette changes damaged undo history"
-            app.palette_menu._dropdown_callback("鸢尾紫")
+            app.select_palette_key("lavender")
             app.theme_menu._dropdown_callback("跟随系统")
             app.dot.configure(text_color=app.ui.colors["ACCENT"])
         app.reader = None

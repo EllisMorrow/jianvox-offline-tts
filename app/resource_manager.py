@@ -119,21 +119,91 @@ def load_manifest_summary() -> tuple[int, int]:
     return len(files), sum(int(f.get("size", 0)) for f in files)
 
 
-def get_resource_status() -> dict:
-    """Fast status check across unified data root and auto-reused legacy paths."""
-    data_root = get_data_root()
-    model_dir = model_directory()
-    rt_py = runtime_python()
-    model_ok = (model_dir / "config.json").is_file() and (model_dir / "model.safetensors").is_file()
+def resolve_manifest_for_source(manifest: dict, source_key: str) -> dict:
+    """Rewrite/reorder each of the 117 manifest items' URLs according to source_key
+    while strictly preserving pinned sizes, paths, and SHA-256 hashes."""
+    profile = SOURCE_PROFILES.get(source_key, SOURCE_PROFILES["cn_aliyun"])
+    resolved_files = []
+    for item in manifest.get("files", []):
+        new_item = dict(item)
+        orig_urls = list(item.get("urls", []))
+        path = item["path"]
+        urls: list[str] = []
+
+        if "Qwen3-TTS-12Hz-1.7B-CustomVoice/" in path:
+            rel = path.split("Qwen3-TTS-12Hz-1.7B-CustomVoice/", 1)[1]
+            ms_url = orig_urls[0] if orig_urls else f"https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice/resolve/master/{rel}"
+            hf_url = f"https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice/resolve/main/{rel}"
+            if profile["model"] == "huggingface":
+                urls = [hf_url, ms_url]
+            elif profile["model"] == "auto":
+                urls = [ms_url, hf_url]
+            else:
+                urls = [ms_url]
+        elif path.endswith("python-3.12.10-amd64.exe"):
+            py_official = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe"
+            py_huawei = "https://mirrors.huaweicloud.com/python/3.12.10/python-3.12.10-amd64.exe"
+            urls = [py_official, py_huawei] if "python.org" in profile["python"] else [py_huawei, py_official]
+        elif "torch-2.7.1+cu128" in path or "torchaudio-2.7.1+cu128" in path:
+            fname = Path(path).name
+            fname_enc = fname.replace("+", "%2B")
+            official = f"https://download.pytorch.org/whl/cu128/{fname_enc}"
+            aliyun = f"https://mirrors.aliyun.com/pytorch-wheels/cu128/{fname}"
+            nju = f"https://mirrors.nju.edu.cn/pytorch/whl/cu128/{fname_enc}"
+            if "download.pytorch.org" in profile["torch"]:
+                urls = [official, aliyun, nju]
+            elif "mirrors.nju.edu.cn" in profile["torch"]:
+                urls = [nju, aliyun, official]
+            else:
+                urls = [aliyun, nju, official]
+        else:
+            # Ordinary PyPI wheels/sdists: prioritize chosen mirror/official, keep verified originals as fallback
+            if "pypi.org" in profile["pypi"]:
+                # Keep original verified URLs as fallback after official PyPI if present
+                urls = list(orig_urls)
+            elif "huaweicloud.com" in profile["pypi"]:
+                urls = sorted(orig_urls, key=lambda u: 0 if "huaweicloud" in u else 1)
+            elif "mirrors.nju.edu.cn" in profile["pypi"]:
+                urls = sorted(orig_urls, key=lambda u: 0 if "nju.edu.cn" in u else 1)
+            else:
+                urls = sorted(orig_urls, key=lambda u: 0 if "aliyun" in u else 1)
+
+        # Deduplicate while preserving order
+        seen = set()
+        deduped = []
+        for u in urls + orig_urls:
+            if u not in seen:
+                seen.add(u)
+                deduped.append(u)
+        new_item["urls"] = deduped
+        resolved_files.append(new_item)
+    return {**manifest, "files": resolved_files}
+
+
+def get_resource_status(data_root: Path | None = None) -> dict:
+    """Fast status check across specified or active unified data root."""
+    root = Path(data_root).resolve() if data_root else get_data_root()
+    if data_root is not None:
+        model_dir = root / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+        rt_py = root / "runtime" / "environment" / "Scripts" / "python.exe"
+        if not rt_py.is_file():
+            rt_py = None
+    else:
+        model_dir = model_directory()
+        rt_py = runtime_python()
+    model_ok = (
+        (model_dir / "config.json").is_file()
+        and (model_dir / "model.safetensors").is_file()
+        and (model_dir / "speech_tokenizer" / "model.safetensors").is_file()
+    )
     runtime_ok = rt_py is not None and rt_py.is_file()
     deps_ok = False
     if runtime_ok:
-        # Fast check for faster_qwen3_tts & torch inside private site-packages
         sp = rt_py.parent.parent / "Lib" / "site-packages"
         deps_ok = (sp / "torch").is_dir() and (sp / "faster_qwen3_tts").is_dir()
-    legacy_reused = model_ok and not str(model_dir).startswith(str(data_root))
+    legacy_reused = model_ok and not str(model_dir).startswith(str(root))
     return {
-        "data_root": data_root,
+        "data_root": root,
         "model_dir": model_dir,
         "model_ok": model_ok,
         "runtime_python": rt_py,
@@ -211,14 +281,14 @@ class ResourcePreparer:
 
     def _run_subprocess(self, cmd: list[str], *, timeout: int = 1800) -> subprocess.CompletedProcess:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        # Use DEVNULL for stdout/stderr to guarantee zero pipe-buffer deadlock on verbose pip installs.
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             env=self._clean_env(),
             creationflags=creationflags,
-            text=True,
         )
         deadline = time.monotonic() + timeout
         while proc.poll() is None:
@@ -237,8 +307,7 @@ class ResourcePreparer:
                     proc.kill()
                 raise RuntimeError(f"安装子进程超时（超过 {timeout} 秒）：{cmd[0]}")
             time.sleep(0.25)
-        out, err = proc.communicate()
-        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+        return subprocess.CompletedProcess(cmd, proc.returncode, "", "")
 
     def _ensure_private_python(self, downloads_root: Path, manifest: dict) -> Path:
         py_dir = self.data_root / "runtime" / "python"
@@ -317,14 +386,14 @@ class ResourcePreparer:
         return dst_model
 
     def run(self) -> None:
-        st = get_resource_status()
+        st = get_resource_status(self.data_root)
         if st["ready"]:
             self.emit("res_status", "正在校验已有 Qwen3-TTS 模型完整性…")
             ok, msg = verify_model_integrity(cancel=self.cancel)
-            if not ok:
-                raise RuntimeError(msg)
-            self.emit("res_done", msg)
-            return
+            if ok:
+                self.emit("res_done", msg)
+                return
+            self.emit("res_status", f"检测到模型文件异常（{msg}），正在自动进入修复流程…")
 
         downloads_root = self.data_root / "downloads"
         downloads_root.mkdir(parents=True, exist_ok=True)
@@ -342,15 +411,17 @@ class ResourcePreparer:
             sys.path.insert(0, scripts_dir)
         import download_tts as dt
 
-        manifest = dt.load_manifest(script_path("download_manifest.json"))
+        raw_manifest = dt.load_manifest(script_path("download_manifest.json"))
+        manifest = resolve_manifest_for_source(raw_manifest, self.source_key)
 
         def _forward(ev):
             kind = ev.get("kind", "")
             if kind == "progress":
                 self.emit("res_progress", {
-                    "done": ev.get("overall_done", 0),
-                    "total": max(1, ev.get("overall_total", 1)),
+                    "done": ev.get("done", ev.get("overall_done", 0)),
+                    "total": max(1, ev.get("total", ev.get("overall_total", 1))),
                     "speed": ev.get("speed", 0.0),
+                    "eta": ev.get("eta"),
                     "file": ev.get("file", ""),
                 })
             elif kind == "log":
