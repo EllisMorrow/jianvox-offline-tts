@@ -1,5 +1,10 @@
 # 聆笺 JianVox · 离线朗读与 MP3 导出
 
+> [!IMPORTANT]
+> **本项目已停止开发和维护（2026 年 12 月 16 日）。** 源码和历史版本保留供参考，今后不再提供功能更新、错误修复或技术支持。
+>
+> **Development and maintenance ended on December 16, 2026.** Source code and past releases remain available for reference.
+
 [![Release](https://img.shields.io/github/v/release/EllisMorrow/jianvox-offline-tts)](https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/EllisMorrow/jianvox-offline-tts/total)](https://github.com/EllisMorrow/jianvox-offline-tts/releases)
 [![Windows checks](https://github.com/EllisMorrow/jianvox-offline-tts/actions/workflows/checks.yml/badge.svg)](https://github.com/EllisMorrow/jianvox-offline-tts/actions/workflows/checks.yml)
