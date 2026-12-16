@@ -8,7 +8,7 @@ import customtkinter as ctk
 from tkinter import TclError
 from hotkeys import ACTION_NAMES
 from reader_core import VOICES
-from version import VERSION
+from version import APP_CN, APP_EN, APP_NAME, APP_SLOGAN, MODEL_DISPLAY_NAME, VERSION
 from ui_tooltip import Tooltip
 from ui_artwork import icon
 from ui_themes import ThemeColor, get_palette, PALETTE_CHOICES
@@ -128,9 +128,9 @@ class ReaderUI:
         self.brand_mark = self.themed(ctk.CTkLabel, self.brand, text="", image=icon("headphones", self.colors["ACCENT"], 25),
                                       width=42, height=42, fg_color=SELECTED, corner_radius=14)
         self.brand_mark.pack(anchor="w", pady=(0, 10))
-        self.brand_title = self.label(self.brand, "聆笺", 21, True)
+        self.brand_title = self.label(self.brand, APP_CN, 21, True)
         self.brand_title.pack(anchor="w")
-        self.brand_name = self.label(self.brand, "JianVox", 12, color=MUTED)
+        self.brand_name = self.label(self.brand, APP_EN, 12, color=MUTED)
         self.brand_name.pack(anchor="w", pady=(2, 0))
         for row, (name, symbol) in enumerate([("朗读", "read"), ("快捷键", "keys"), ("设置", "settings")], 1):
             button = self.button(self.sidebar, name, lambda n=name: self.show_page(n), role="quiet", anchor="w",
@@ -162,7 +162,7 @@ class ReaderUI:
         self.header.grid_columnconfigure(0, weight=1)
         self.title = self.label(self.header, "朗读", 22, True)
         self.title.grid(row=0, column=0, sticky="nw", pady=(2, 0))
-        self.subtitle = self.label(self.header, "让文字，自然地成为声音。", 11, color=MUTED)
+        self.subtitle = self.label(self.header, APP_SLOGAN, 11, color=MUTED)
         self.subtitle.grid(row=1, column=0, sticky="w", pady=(2, 0))
         self.hint_label = self.label(self.header, textvariable=app.hint, size=11, color=MUTED)
         self.hint_label.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(5, 0))
@@ -272,8 +272,8 @@ class ReaderUI:
         self.current_page = name
         self.update_navigation((previous, name))
         self.title.configure(text={"朗读":"文字朗读", "快捷键":"键盘快捷键", "设置":"偏好设置"}[name])
-        self.subtitle.configure(text={"朗读": "让文字，自然地成为声音。", "快捷键": "一个按键，随时开始倾听。",
-                                      "设置": "把聆笺调成你喜欢的样子。"}[name])
+        self.subtitle.configure(text={"朗读": APP_SLOGAN, "快捷键": "一个按键，随时开始倾听。",
+                                      "设置": "把朗文舟调成你喜欢的样子。"}[name])
         if name != "朗读":
             self.hint_label.grid(row=2)
         self.layout_header()
@@ -460,7 +460,12 @@ class ReaderUI:
         self.voice_controls.grid_columnconfigure(0, weight=1)
         voice = self.themed(ctk.CTkFrame, self.voice_controls, fg_color="transparent")
         voice.grid(row=0, column=0, sticky="ew", padx=(12, 14), pady=9)
-        self.label(voice, "声音", 11, color=MUTED, height=17).pack(anchor="w", pady=(0, 3))
+        voice_header = self.themed(ctk.CTkFrame, voice, fg_color="transparent")
+        voice_header.pack(fill="x", pady=(0, 3))
+        self.label(voice_header, "声音", 11, color=MUTED, height=17).pack(side="left")
+        app.preview_voice_button = self.button(voice_header, "试听", app.preview_voice, role="quiet", height=20, width=36)
+        app.preview_voice_button.pack(side="right")
+        self.preview_voice_tooltip = Tooltip(app.preview_voice_button, "使用当前选择的音色试听一段中文。")
         app.voice_menu = self.themed(ctk.CTkOptionMenu, voice, variable=app.voice, values=list(VOICES), width=184, height=30, corner_radius=10,
             fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER, text_color=INK,
             text_color_disabled=DISABLED, dropdown_fg_color=PANEL, dropdown_text_color=INK, dropdown_hover_color=SELECTED,
@@ -550,16 +555,45 @@ class ReaderUI:
             dropdown_text_color=INK, dropdown_hover_color=SELECTED,
             font=self.font(12), dropdown_font=self.font(12))
         app.palette_menu.grid(row=2, column=1, sticky="e", padx=18, pady=(0, 15))
-        style = self.card(panel)
-        style.grid(row=1, column=0, sticky="ew", pady=(0, 14))
-        self.label(style, "朗读语气", 14, True).pack(anchor="w", padx=18, pady=(16, 5))
-        self.label(style, "描述节奏与情绪，保存后在下次朗读生效。", 11, color=MUTED).pack(anchor="w", padx=18, pady=(0, 10))
-        app.style_box = self.themed(ctk.CTkTextbox, style, height=78, fg_color=FIELD, text_color=INK, border_width=1,
-                                      border_color=BORDER, font=self.font(), wrap="word", corner_radius=12,
-                                      scrollbar_button_color=SCROLLBAR, scrollbar_button_hover_color=SCROLLBAR_HOVER)
-        app.style_box.pack(fill="x", padx=18)
-        app.style_box.insert("1.0", app.preferences.style)
-        self.button(style, "保存语气", app.save_style, width=104, height=34).pack(anchor="w", padx=18, pady=13)
+        model_card = self.card(panel)
+        model_card.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        self.label(model_card, "模型管理 · Audio8 本地语音", 14, True).pack(anchor="w", padx=18, pady=(16, 4))
+        self.label(model_card, f"目标模型：{MODEL_DISPLAY_NAME} · 约 1.33 GiB（44.1 kHz 离线合成）",
+                   11, color=MUTED, wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(0, 4))
+        self.label(model_card, textvariable=app.model_mgmt_status, size=12, bold=True, color=INK,
+                   wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(2, 2))
+        self.label(model_card, textvariable=app.gpu_status, size=11, color=MUTED,
+                   wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(0, 8))
+        backend_row = self.themed(ctk.CTkFrame, model_card, fg_color="transparent")
+        backend_row.pack(fill="x", padx=18, pady=(0, 10))
+        self.label(backend_row, "推理计算后端", 12).pack(side="left")
+        app.backend_menu = self.themed(ctk.CTkOptionMenu, backend_row, variable=app.compute_backend,
+            values=["NVIDIA CUDA（推荐）", "CPU"], command=app.change_compute_backend, width=172, height=30,
+            corner_radius=10, fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER,
+            text_color=INK, text_color_disabled=DISABLED, dropdown_fg_color=PANEL,
+            dropdown_text_color=INK, dropdown_hover_color=SELECTED,
+            font=self.font(11), dropdown_font=self.font(12))
+        app.backend_menu.pack(side="right")
+        app.prepare_progress = self.themed(ctk.CTkProgressBar, model_card, height=6, fg_color=TRACK, progress_color=ACCENT)
+        app.prepare_progress.set(0)
+        app.prepare_progress.pack(fill="x", padx=18, pady=(0, 6))
+        self.label(model_card, textvariable=app.prepare_detail, size=11, color=MUTED,
+                   wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
+        mgmt_row1 = self.themed(ctk.CTkFrame, model_card, fg_color="transparent")
+        mgmt_row1.pack(anchor="w", padx=18, pady=(0, 8))
+        app.prepare_button = self.button(mgmt_row1, "一键准备模型", app.start_prepare_model, role="primary", width=132, height=34)
+        app.prepare_button.pack(side="left")
+        app.prepare_pause_button = self.button(mgmt_row1, "暂停下载", app.pause_prepare_model, width=100, height=34)
+        app.prepare_pause_button.pack(side="left", padx=(8, 0))
+        app.prepare_pause_button.configure(state="disabled")
+        app.refresh_model_button = self.button(mgmt_row1, "重新检测", app.refresh_model_status, role="quiet", width=88, height=34)
+        app.refresh_model_button.pack(side="left", padx=(8, 0))
+        mgmt_row2 = self.themed(ctk.CTkFrame, model_card, fg_color="transparent")
+        mgmt_row2.pack(anchor="w", padx=18, pady=(0, 16))
+        app.unload_model_button = self.button(mgmt_row2, "卸载显存（释放资源）", app.unload_model, width=164, height=34)
+        app.unload_model_button.pack(side="left")
+        app.delete_model_button = self.button(mgmt_row2, "删除模型文件", app.delete_model_files_action, role="quiet", width=116, height=34)
+        app.delete_model_button.pack(side="left", padx=(8, 0))
         symbols = self.card(panel)
         symbols.grid(row=2, column=0, sticky="ew", pady=(0, 14))
         self.label(symbols, "符号屏蔽", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
@@ -629,10 +663,10 @@ class ReaderUI:
 
         about = self.card(panel)
         about.grid(row=6, column=0, sticky="ew", pady=(10, 5))
-        self.label(about, f"关于 · 聆笺 JianVox v{VERSION}", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
-        self.label(about, "Windows 离线朗读助手，支持快捷键选字朗读和 MP3 导出。",
+        self.label(about, f"关于 · {APP_NAME} v{VERSION}", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
+        self.label(about, f"{APP_SLOGAN} Windows 离线语音朗读客户端（Audio8 TTS + audio.cpp），支持全局划词朗读与 MP3 导出。",
                    11, color=MUTED, wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
-        app.about_link = self.button(about, "GitHub 项目主页", lambda: webbrowser.open(
+        app.about_link = self.button(about, "原项目仓库参考", lambda: webbrowser.open(
             "https://github.com/EllisMorrow/jianvox-offline-tts"), width=155, height=34
         )
         app.about_link.pack(anchor="w", padx=18, pady=(0, 16))

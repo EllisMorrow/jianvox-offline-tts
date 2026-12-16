@@ -100,7 +100,7 @@ api(S, "Shell_NotifyIconW", W.BOOL, W.DWORD, C.POINTER(NOTIFYICONDATA))
 api(U, "LoadImageW", W.HANDLE, W.HINSTANCE, W.LPCWSTR, W.UINT, C.c_int, C.c_int, W.UINT)
 api(U, "DestroyIcon", W.BOOL, W.HICON)
 
-CLASS_NAME = "QwenOfflineReaderLocalWindow_v1"
+CLASS_NAME = "ReadSkiffLocalWindow_v1"
 COPY_SETTLE_SECONDS = .3
 COPY_RECOVERY_SECONDS = .35
 
@@ -322,7 +322,7 @@ class Native:
         self.initial_bindings = validate_bindings(bindings or DEFAULT_HOTKEYS)
         self.commands = queue.Queue()
         self.icon = None
-        self.mutex = K.CreateMutexW(None, False, "Local\\QwenOfflineReader_Desktop_1")
+        self.mutex = K.CreateMutexW(None, False, "Local\\ReadSkiff_Desktop_1")
         self.existing = C.get_last_error() == 183
         if self.existing:
             hwnd = U.FindWindowW(CLASS_NAME, None)

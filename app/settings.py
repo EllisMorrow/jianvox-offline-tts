@@ -3,15 +3,56 @@ from dataclasses import asdict, dataclass, field
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 from hotkeys import DEFAULT_HOTKEYS, validate_bindings
 from ui_themes import PALETTE_LABELS
 from symbol_filter import DEFAULT_IGNORED_SYMBOLS
+from version import APP_SLUG, MODEL_FILENAME
 
-PROJECT = Path(__file__).resolve().parent.parent
+
+def _project_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def _resource_root() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return _project_root()
+
+
+PROJECT = _project_root()
+RESOURCES = _resource_root()
 LOCAL = PROJECT / ".local"
-USER_SETTINGS = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "QwenOfflineReader"
-DEFAULT_STYLE = "像与朋友交流那样自然地朗读，语速适中，停顿自然，语气温和。"
+_APPDATA = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+USER_SETTINGS = _APPDATA / APP_SLUG
+LEGACY_USER_SETTINGS = _APPDATA / "QwenOfflineReader"
+DEFAULT_VOICE = "default"
+DEFAULT_STYLE = ""
+
+VOICES = {
+    "默认男声 · Audio8 原生": "default",
+    "温和女声 · 轻松自然": "zh_casual_gentle",
+    "温柔女声 · 亲切自述": "zh_female_warm",
+    "知性女声 · 沉稳抒情": "zh_dramatic_deep",
+    "清脆女声 · 干脆明快": "zh_crisp_clear",
+    "沉稳男声 · 有声书旁白": "zh_narrator_calm",
+}
+VALID_VOICES = set(VOICES.values())
+VALID_BACKENDS = {"cuda", "cpu"}
+
+
+def asset_path(*parts: str) -> Path:
+    candidate = RESOURCES.joinpath("assets", *parts)
+    if candidate.exists():
+        return candidate
+    return PROJECT.joinpath("assets", *parts)
+
+
+def voices_directory() -> Path:
+    return asset_path("voices")
 
 
 def write_json(path, value):
@@ -28,7 +69,11 @@ def resolve_install_path(value, project=PROJECT):
     if not isinstance(value, str) or not value.strip() or "\0" in value:
         raise ValueError("安装路径无效，请重新配置本地安装位置。")
     path = Path(value)
-    return (path if path.is_absolute() else Path(project) / path).resolve()
+    resolved = (path if path.is_absolute() else Path(project) / path).resolve()
+    root = Path(project).resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError("安全限制：本地模型与运行组件路径必须在软件目录内。")
+    return resolved
 
 
 def stored_install_path(path, project=PROJECT):
@@ -36,19 +81,65 @@ def stored_install_path(path, project=PROJECT):
     return path.relative_to(project).as_posix() if path.is_relative_to(project) else str(path)
 
 
-def model_directory():
+def _shared_search_roots() -> list[Path]:
+    roots = [PROJECT]
+    if getattr(sys, "frozen", False):
+        # Allow portable dist/ReadSkiff/ReadSkiff.exe to reuse workspace runtime & models
+        for parent in (PROJECT.parent, PROJECT.parent.parent):
+            if parent and parent not in roots:
+                roots.append(parent)
+    return roots
+
+
+def model_file_path() -> Path:
     install = LOCAL / "install.json"
     if install.exists():
-        data = json.loads(install.read_text(encoding="utf-8-sig"))
-        if data.get("model_path"):
-            return resolve_install_path(data["model_path"])
-    return PROJECT / ".downloads" / "模型" / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+        try:
+            data = json.loads(install.read_text(encoding="utf-8-sig"))
+            if data.get("model_path"):
+                candidate = resolve_install_path(data["model_path"])
+                if candidate.is_file():
+                    return candidate
+                if candidate.is_dir() and (candidate / MODEL_FILENAME).is_file():
+                    return candidate / MODEL_FILENAME
+        except (OSError, ValueError, TypeError):
+            pass
+    for root in _shared_search_roots():
+        candidate = root / "models" / "audio8" / MODEL_FILENAME
+        if candidate.is_file():
+            return candidate
+    return PROJECT / "models" / "audio8" / MODEL_FILENAME
+
+
+def model_directory() -> Path:
+    return model_file_path().parent
+
+
+def runtime_directory() -> Path:
+    install = LOCAL / "install.json"
+    if install.exists():
+        try:
+            data = json.loads(install.read_text(encoding="utf-8-sig"))
+            if data.get("runtime_path"):
+                candidate = resolve_install_path(data["runtime_path"])
+                if (candidate / "audiocpp_server.exe").is_file():
+                    return candidate
+        except (OSError, ValueError, TypeError):
+            pass
+    for root in _shared_search_roots():
+        candidate = root / "runtime" / "audio_cpp"
+        if (candidate / "audiocpp_server.exe").is_file():
+            return candidate
+    return PROJECT / "runtime" / "audio_cpp"
+
+
+def server_executable() -> Path:
+    return runtime_directory() / "audiocpp_server.exe"
 
 
 @dataclass
 class Preferences:
-    voice: str = "serena"
-    style: str = DEFAULT_STYLE
+    voice: str = DEFAULT_VOICE
     theme: str = "system"
     speed: float = 1.0
     volume: float = 0.85
@@ -60,20 +151,20 @@ class Preferences:
     color_theme: str = "lavender"
     symbol_filter_enabled: bool = False
     ignored_symbols: str = DEFAULT_IGNORED_SYMBOLS
-
     model_enabled: bool = True
+    compute_backend: str = "cuda"
 
     def validate(self):
         if not isinstance(self.model_enabled, bool):
             raise ValueError("语音模型开关无效。")
-        if self.voice not in {"serena", "vivian", "uncle_fu", "dylan", "eric", "ryan", "aiden", "ono_anna", "sohee"}:
-            raise ValueError("请选择有效的声音。")
+        if self.voice not in VALID_VOICES:
+            self.voice = DEFAULT_VOICE
+        if not isinstance(self.compute_backend, str) or self.compute_backend not in VALID_BACKENDS:
+            self.compute_backend = "cuda"
         if not isinstance(self.theme, str) or self.theme not in {"light", "dark", "system"}:
             raise ValueError("请选择有效的界面主题。")
         if not isinstance(self.color_theme, str) or self.color_theme not in PALETTE_LABELS:
             raise ValueError("请选择有效的主题配色。")
-        if not isinstance(self.style, str) or len(self.style) > 500:
-            raise ValueError("语气说明最多 500 字。")
         if not isinstance(self.speed, (float, int)) or not .75 <= self.speed <= 1.5:
             raise ValueError("语速范围为 0.75–1.50 倍。")
         if not isinstance(self.volume, (float, int)) or not 0 <= self.volume <= 1.5:
@@ -94,20 +185,38 @@ class Preferences:
         return self
 
     @classmethod
+    def _from_dict(cls, data: dict, *, migrating_legacy: bool = False):
+        if not isinstance(data, dict):
+            raise ValueError("Invalid settings object")
+        allowed = set(cls.__dataclass_fields__)
+        filtered = {k: v for k, v in data.items() if k in allowed}
+        if migrating_legacy:
+            # Drop legacy Qwen3-TTS specific voice/style values during migration.
+            filtered.pop("voice", None)
+            filtered.pop("style", None)
+        return cls(**filtered).validate()
+
+    @classmethod
     def load(cls, path=None):
         migrate = path is None
         path = path or USER_SETTINGS / "settings.json"
-        legacy = LOCAL / "settings.json"
+        legacy_appdata = LEGACY_USER_SETTINGS / "settings.json"
+        legacy_local = LOCAL / "settings.json"
         try:
-            if migrate and not path.exists() and legacy.is_file():
-                data = json.loads(legacy.read_text(encoding="utf-8"))
-                prefs = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__}).validate()
-                prefs.save(path)
-                legacy.unlink()  # Remove only the exact, successfully migrated preference file.
+            if migrate and not path.exists():
+                for candidate in (legacy_appdata, legacy_local):
+                    if candidate.is_file():
+                        data = json.loads(candidate.read_text(encoding="utf-8"))
+                        prefs = cls._from_dict(data, migrating_legacy=True)
+                        prefs.save(path)
+                        if candidate == legacy_local:
+                            try:
+                                candidate.unlink()
+                            except OSError:
+                                pass
+                        return prefs
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError("Invalid settings object")
-            return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__}).validate()
+            return cls._from_dict(data)
         except FileNotFoundError:
             return cls()
         except (OSError, ValueError, TypeError, AttributeError):

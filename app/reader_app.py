@@ -14,9 +14,10 @@ import tkinter as tk
 from tkinter import messagebox, filedialog
 from pathlib import Path
 import customtkinter as ctk
-from settings import PROJECT, USER_SETTINGS, Preferences
+from settings import PROJECT, USER_SETTINGS, Preferences, asset_path
 from privacy import clear_legacy_artifacts, quiet_runtime
 import startup
+import model_manager
 from hotkeys import ACTION_NAMES, DEFAULT_HOTKEYS, validate_bindings
 from reader_core import Reader, VOICES, split_text
 from export_estimate import analyze_text, select_export_sample, Calibration, estimate_export
@@ -26,10 +27,12 @@ from runtime_errors import RuntimeIssue
 from win_native import Native, CopyCancelled, clipboard_text, copy_selection, clear_clipboard_if_unchanged, U
 
 from symbol_filter import filter_symbols
-from version import APP_NAME, VERSION
+from version import APP_NAME, APP_SLOGAN, APP_TITLE, VERSION
 
 THEME_CHOICES = {"白天": "light", "夜晚": "dark", "跟随系统": "system"}
 THEME_LABELS = {value: label for label, value in THEME_CHOICES.items()}
+BACKEND_CHOICES = {"NVIDIA CUDA（推荐）": "cuda", "CPU": "cpu"}
+BACKEND_LABELS = {value: label for label, value in BACKEND_CHOICES.items()}
 ERROR_COLOR = ("#B24B55", "#F397A1")
 SUCCESS_COLOR = ("#329678", "#69CBA9")
 READ_SOURCE_LABELS = {"clipboard": "剪贴板（主通道）", "uia": "直接取字（备用）", "editor": "窗口文字"}
@@ -54,8 +57,10 @@ class App:
         self.background_start = start_hidden
         if start_hidden:
             self.root.withdraw()
-        self.root.iconbitmap(str(PROJECT / "assets" / "app.ico"))
-        self.root.title(f"{APP_NAME} v{VERSION}" + (" · 界面演示" if demo else ""))
+        ico = asset_path("app.ico")
+        if ico.is_file():
+            self.root.iconbitmap(str(ico))
+        self.root.title(f"{APP_TITLE} v{VERSION}" + (" · 界面演示" if demo else ""))
         self.root.protocol("WM_DELETE_WINDOW", self.on_window_close)
         self.closed, self.tray_ok = False, True
         self.copy_lock = threading.Lock()
@@ -86,17 +91,31 @@ class App:
         self.diagnostic_text = tk.StringVar(value="本次运行暂无错误记录；诊断仅在内存中保留。")
         self.status = tk.StringVar(value="正在准备声音…" if not preview and self.preferences.model_enabled else "语音模型未开启")
         self.hint = tk.StringVar()
-        self.voice = tk.StringVar(value=next(k for k, v in VOICES.items() if v == self.preferences.voice))
+        self.voice = tk.StringVar(value=next((k for k, v in VOICES.items() if v == self.preferences.voice), next(iter(VOICES))))
         self.speed = tk.DoubleVar(value=self.preferences.speed)
         self.volume = tk.DoubleVar(value=self.preferences.volume)
         self.speed_text = tk.StringVar()
         self.volume_text = tk.StringVar()
+        self.compute_backend = tk.StringVar(value=BACKEND_LABELS.get(self.preferences.compute_backend, "NVIDIA CUDA（推荐）"))
+        self.model_mgmt_status = tk.StringVar(value="正在检测本地模型与推理组件…")
+        self.gpu_status = tk.StringVar(value="正在检测本机显卡…")
+        self.prepare_detail = tk.StringVar(value="")
+        self.preparing_model = False
+        self.prepare_cancel = None
         self.build()
         self.sync_labels()
+        self.refresh_model_status()
+        threading.Thread(target=self._detect_gpu_async, daemon=True, name="gpu-detect").start()
         if demo:
-            self.text.insert("1.0", "让文字，自然地成为声音。\n\n选中一段文字，按下快捷键，即可开始离线朗读。\n\n你也可以将文章粘贴在这里，选择喜欢的声音，调整语速，然后导出为 MP3。所有示例内容仅用于展示界面。")
+            self.text.insert("1.0", f"{APP_SLOGAN}\n\n选中一段文字，按下快捷键，即可开始离线朗读。\n\n你也可以将文章粘贴在这里，调整语速，然后导出为 MP3。所有示例内容仅用于展示界面。")
             self.update_counter()
-        self.reader = None if preview else Reader(self.events, model_enabled=self.preferences.model_enabled)
+        st = model_manager.get_status()
+        auto_load = self.preferences.model_enabled and st["ready"]
+        if not preview and self.preferences.model_enabled and not st["ready"]:
+            self.status.set("尚未准备 Audio8 模型或推理组件，请打开“设置 → 模型管理”一键准备。")
+        self.reader = None if preview else Reader(
+            self.events, model_enabled=auto_load, compute_backend=self.preferences.compute_backend
+        )
         if self.reader:
             self.reader.audio.set_volume(self.preferences.volume)
         self.root.after(60, self.poll)
@@ -192,7 +211,7 @@ class App:
             return
         try:
             self.save_playback()
-            number = self.reader.submit(self.prepare_speech_text(text), self.preferences.voice, self.preferences.style,
+            number = self.reader.submit(self.prepare_speech_text(text), self.preferences.voice, "",
                                        speed=self.preferences.speed, output=target,
                                        chaptered=self.export_mode.get() == "分章 MP3")
             self.export_id = number
@@ -236,7 +255,7 @@ class App:
         self.estimate_button.configure(state="disabled")
         self.pause_button.configure(state="disabled")
         self.status.set("正在分析文字… 可点击停止取消。")
-        voice, style, speed = self.preferences.voice, self.preferences.style, self.preferences.speed
+        voice, style, speed = self.preferences.voice, "", self.preferences.speed
         filter_enabled = getattr(self.preferences, "symbol_filter_enabled", False)
         ignored_symbols = getattr(self.preferences, "ignored_symbols", "")
         def prepare():
@@ -344,10 +363,10 @@ class App:
         ready = bool(self.reader and self.reader.ready)
         self.root.clipboard_clear()
         self.root.clipboard_append(
-            f"JianVox {VERSION}\nPython {platform.python_version()}\n"
-            f"Platform: {sys.platform}\nModel ready: {ready}\n"
+            f"ReadSkiff {VERSION}\nPython {platform.python_version()}\n"
+            f"Platform: {sys.platform}\nBackend: {self.preferences.compute_backend}\nModel ready: {ready}\n"
             f"Last error: {self.last_issue or 'none'}")
-        self.status.set("已复制诊断摘要；不含正文、路径、语气设置或生成记录。")
+        self.status.set("已复制诊断摘要；不含正文、路径或生成记录。")
 
     def persist(self):
         if self.demo:
@@ -404,14 +423,109 @@ class App:
         self.persist()
         self.status.set("符号屏蔽设置已保存，下次朗读或导出生效。")
 
-    def save_style(self):
-        value = self.style_box.get("1.0", "end").strip()
-        if len(value) > 500:
-            self.show_error("语气说明最多 500 字。")
+    def _detect_gpu_async(self):
+        _, summary = model_manager.detect_gpu_summary()
+        self.events.put(("gpu_detected", summary))
+
+    def refresh_model_status(self):
+        st = model_manager.get_status()
+        if st["ready"]:
+            self.model_mgmt_status.set("状态：Audio8 模型与 audio.cpp 推理组件已完整就绪。")
+            if not self.preparing_model:
+                self.prepare_button.configure(text="重新校验组件")
+                self.prepare_progress.set(1.0)
+                self.prepare_detail.set("本地模型与运行组件均已就绪，离线朗读无需联网。")
+        else:
+            missing = []
+            if not st["runtime_ok"]:
+                missing.append("audio.cpp 推理组件")
+            if not st["model_ok"]:
+                missing.append("Audio8 模型文件")
+            self.model_mgmt_status.set("状态：缺少 " + "、".join(missing) + "。")
+            if not self.preparing_model:
+                self.prepare_button.configure(text="一键准备模型")
+                self.prepare_progress.set(0.0)
+                self.prepare_detail.set("点击“一键准备模型”将通过 HTTPS 自动下载并校验缺失组件，支持断点续传。")
+
+    def start_prepare_model(self):
+        if self.preparing_model:
             return
-        self.preferences.style = value
+        self.preparing_model = True
+        self.prepare_cancel = threading.Event()
+        self.prepare_button.configure(state="disabled", text="正在准备…")
+        self.prepare_pause_button.configure(state="normal")
+        self.delete_model_button.configure(state="disabled")
+        self.prepare_progress.set(0.0)
+        self.prepare_detail.set("正在检查磁盘空间并连接官方下载源…")
+
+        def work():
+            preparer = model_manager.ModelPreparer(
+                lambda kind, data: self.events.put((kind, data)),
+                cancel=self.prepare_cancel,
+            )
+            try:
+                preparer.run()
+            except model_manager.ManagerPaused as exc:
+                self.events.put(("prepare_paused", str(exc)))
+            except Exception as exc:
+                self.events.put(("prepare_error", str(exc)))
+
+        threading.Thread(target=work, daemon=True, name="model-prepare").start()
+
+    def pause_prepare_model(self):
+        if self.prepare_cancel is not None:
+            self.prepare_cancel.set()
+            self.prepare_pause_button.configure(state="disabled")
+            self.prepare_detail.set("正在暂停下载并保留断点…")
+
+    def unload_model(self):
+        if not self.reader:
+            return
+        try:
+            self.reader.set_model_enabled(False)
+            self.preferences.model_enabled = False
+            self.model_switch.deselect()
+            self.persist()
+            self.status.set("正在卸载模型以释放显存与内存…")
+        except ValueError as exc:
+            self.show_error(str(exc))
+
+    def delete_model_files_action(self):
+        if self.preparing_model:
+            self.show_error("请先暂停或完成当前下载，再删除模型文件。")
+            return
+        if not messagebox.askyesno(
+            "确认永久删除模型文件",
+            "确定要从磁盘永久删除本地 Audio8 模型文件（约 1.33 GiB）吗？\n\n"
+            "注意：此操作会删除磁盘上的模型文件，之后需要重新下载才能朗读。\n"
+            "如果只是想释放显存，请使用“卸载显存（释放资源）”。",
+            parent=self.root,
+        ):
+            return
+        try:
+            if self.reader and self.reader.model_enabled:
+                self.reader.set_model_enabled(False)
+                self.preferences.model_enabled = False
+                self.model_switch.deselect()
+                self.persist()
+            removed = model_manager.delete_model_files()
+            self.refresh_model_status()
+            self.status.set("已从磁盘删除本地 Audio8 模型文件。" if removed else "未找到可删除的模型文件。")
+        except (ValueError, OSError) as exc:
+            self.show_error(f"删除模型文件失败：{exc}")
+
+    def change_compute_backend(self, choice):
+        backend = BACKEND_CHOICES.get(choice, "cuda")
+        self.preferences.compute_backend = backend
         self.persist()
-        self.status.set("语气已保存，下次朗读生效。")
+        if self.reader:
+            self.reader.compute_backend = backend
+            if self.reader.model_enabled and not self.reader.loading:
+                try:
+                    self.reader.restart()
+                    self.status.set(f"已切换计算后端为 {choice}，正在重新加载模型…")
+                except ValueError as exc:
+                    self.show_error(str(exc))
 
     def default_keys(self):
         for action, entry in self.key_entries.items():
@@ -439,6 +553,17 @@ class App:
         label = READ_SOURCE_LABELS.get(source)
         self.status.set(f"{label} · {message}" if label else message)
 
+    def preview_voice(self):
+        if self.exporting or self.estimating:
+            self.show_error("正在导出或预估时间，请等待完成或停止后再试听音色。")
+            return
+        if not self.reader or not self.reader.ready:
+            self.show_error("请等待声音准备完成。" if getattr(self.preferences, "model_enabled", True)
+                            else "请先在设置中开启语音模型。")
+            return
+        sample = "你好，欢迎使用朗文舟。让文字乘声音远行，这是一段离线中文语音试听。"
+        self.read(sample, source="editor")
+
     def read(self, text, started=None, *, source="editor"):
         if not self.reader:
             return
@@ -447,7 +572,7 @@ class App:
             return
         try:
             self.save_playback()
-            number = self.reader.submit(self.prepare_speech_text(text), self.preferences.voice, self.preferences.style,
+            number = self.reader.submit(self.prepare_speech_text(text), self.preferences.voice, "",
                                         started, self.preferences.speed)
             self.metrics = {"request": number, "characters": len(text.strip()), "speed": self.preferences.speed,
                             "source": source}
@@ -692,6 +817,51 @@ class App:
                         else:
                             self.status.set(f"导出已取消，已完成的 {self.export_chapters_saved} 个分章文件已保留。" if self.export_chapters_saved else
                                             "导出已取消，临时音频已清理。")
+                elif kind == "gpu_detected":
+                    self.gpu_status.set(data)
+                elif kind == "prepare_progress":
+                    done, total = data["done"], max(1, data["total"])
+                    ratio = min(1.0, done / total)
+                    self.prepare_progress.set(ratio)
+                    speed_str = model_manager.format_size(data["speed"]) + "/s"
+                    eta_str = model_manager.format_eta(data["eta"])
+                    self.prepare_detail.set(
+                        f"正在下载 {data['label']} · {ratio:.1%}（{model_manager.format_size(done)} / "
+                        f"{model_manager.format_size(total)}）· {speed_str} · 剩余 {eta_str}"
+                    )
+                elif kind == "prepare_status":
+                    self.prepare_detail.set(data)
+                elif kind == "prepare_done":
+                    self.preparing_model = False
+                    self.prepare_cancel = None
+                    self.prepare_button.configure(state="normal")
+                    self.prepare_pause_button.configure(state="disabled")
+                    self.delete_model_button.configure(state="normal")
+                    self.refresh_model_status()
+                    self.status.set(data)
+                    if self.reader and not self.reader.ready and not self.reader.loading:
+                        try:
+                            self.preferences.model_enabled = True
+                            self.model_switch.select()
+                            self.persist()
+                            self.reader.set_model_enabled(True)
+                        except ValueError:
+                            pass
+                elif kind == "prepare_paused":
+                    self.preparing_model = False
+                    self.prepare_cancel = None
+                    self.prepare_button.configure(state="normal", text="继续下载")
+                    self.prepare_pause_button.configure(state="disabled")
+                    self.delete_model_button.configure(state="normal")
+                    self.prepare_detail.set(data)
+                elif kind == "prepare_error":
+                    self.preparing_model = False
+                    self.prepare_cancel = None
+                    self.prepare_button.configure(state="normal", text="重试准备")
+                    self.prepare_pause_button.configure(state="disabled")
+                    self.delete_model_button.configure(state="normal")
+                    self.prepare_detail.set(f"准备失败：{data}")
+                    self.show_error(data)
                 elif kind == "audio_warning":
                     logging.warning(data)
         except queue.Empty:

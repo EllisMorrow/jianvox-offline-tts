@@ -8,7 +8,8 @@ import threading
 from pathlib import Path
 from collections import deque
 from dataclasses import dataclass
-from settings import LOCAL, DEFAULT_STYLE, model_directory
+from settings import LOCAL, DEFAULT_STYLE, DEFAULT_VOICE, VOICES, model_file_path
+from version import SAMPLE_RATE
 from export_plan import build_export_plan, ExportPlan
 from model_worker import ModelClient, ModelFailure
 from audio_output import AudioOutput, AudioOutputError
@@ -21,14 +22,7 @@ os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                   DO_NOT_TRACK="1", HF_HOME=str(LOCAL / "cache" / "huggingface"),
                   OMP_NUM_THREADS="4", MKL_NUM_THREADS="4")
 
-VOICES = {"Serena · 温柔女声（中文）": "serena", "Vivian · 明亮女声（中文）": "vivian",
-          "Uncle Fu · 成熟男声（中文）": "uncle_fu", "Dylan · 北京男声": "dylan",
-          "Eric · 四川男声": "eric", "Ryan · 男声（英语）": "ryan",
-          "Aiden · 男声（英语）": "aiden", "Ono Anna · 女声（日语）": "ono_anna",
-          "Sohee · 女声（韩语）": "sohee"}
-
-
-def split_text(text: str, limit: int = 300, max_chars: int = 20000) -> list[str]:
+def split_text(text: str, limit: int = 160, max_chars: int = 20000) -> list[str]:
     text = re.sub(r"[\t\r ]+", " ", text).strip()
     if not text:
         raise ValueError("没有可朗读的文字。请先选中文字，或把文字粘贴到窗口中。")
@@ -152,7 +146,7 @@ class AudioBuffer:
             frames = sum(len(w) for w in self.chunks)
             if self.current is not None:
                 frames += len(self.current) - self.offset
-            return frames / 24000
+            return frames / SAMPLE_RATE
 
     def callback(self, output, frames, timing, status):
         output.fill(0)
@@ -193,7 +187,7 @@ class AudioBuffer:
 class Reader:
     PLAYBACK_RECOVERY_SECONDS = 15.0
 
-    def __init__(self, events, model_path=None, *, model_factory=None, output_factory=None, model_enabled=True):
+    def __init__(self, events, model_path=None, *, model_factory=None, output_factory=None, model_enabled=True, compute_backend="cuda"):
         self.events = events
         self.lock = threading.Lock()
         self.condition = threading.Condition(self.lock)
@@ -208,16 +202,17 @@ class Reader:
         self.output = None
         self.restart_pending = False
         self.model_enabled = model_enabled
+        self.compute_backend = compute_backend
         self.loading = model_enabled
         self.audio_missing_since = None
-        self.model_factory = model_factory or ModelClient
+        self.model_factory = model_factory or (lambda path: ModelClient(path, backend=self.compute_backend))
         self.output_factory = output_factory or (
             lambda events, callback: AudioOutput(events, callback, activity=self.audio.needs_output))
-        self.model_path = model_path or model_directory()
+        self.model_path = model_path or model_file_path()
         self.thread = threading.Thread(target=self._run, name="offline-tts", daemon=True)
         self.thread.start()
 
-    def submit(self, text, speaker="serena", style=DEFAULT_STYLE, started=None, speed=1.0,
+    def submit(self, text, speaker=DEFAULT_VOICE, style=DEFAULT_STYLE, started=None, speed=1.0,
                output=None, *, chaptered=False):
         parts = split_text(text, max_chars=1000000 if output else 20000)
         plan = build_export_plan(parts, output, chaptered=chaptered) if output else None
@@ -240,7 +235,7 @@ class Reader:
             self.condition.notify()
         return request.number
 
-    def probe(self, text, speaker="serena", style=DEFAULT_STYLE, *, parts=None, speed=None):
+    def probe(self, text, speaker=DEFAULT_VOICE, style=DEFAULT_STYLE, *, parts=None, speed=None):
         normalized = re.sub(r"[\t\r ]+", " ", text).strip()
         if not normalized:
             raise ValueError("没有可用于估算的文字。")
@@ -348,7 +343,7 @@ class Reader:
             import soundfile as sf
             from mp3_export import MP3_ENCODING
             buffer = io.BytesIO()
-            with sf.SoundFile(buffer, "w", 24000, 1, **MP3_ENCODING) as writer:
+            with sf.SoundFile(buffer, "w", SAMPLE_RATE, 1, **MP3_ENCODING) as writer:
                 self._render_parts(model, request, request.parts, np, writer, 0, started)
             elapsed = time.perf_counter()-started
             if self._active(request.number):
@@ -367,7 +362,7 @@ class Reader:
                     if not self._active(request.number):
                         break
                     check_generation_limit(metadata)
-                    if rate != 24000:
+                    if rate != SAMPLE_RATE:
                         raise RuntimeError(f"声音采样率与播放设备不匹配：{rate}")
                     wave = np.asarray(wave, dtype=np.float32).reshape(-1)
                     if not np.isfinite(wave).all():
@@ -402,12 +397,12 @@ class Reader:
                 if not active():
                     return
                 check_generation_limit(metadata)
-                if rate != 24000:
+                if rate != SAMPLE_RATE:
                     raise ModelFailure("sample_rate")
                 wave = np.asarray(wave, dtype=np.float32).reshape(-1)
                 if not np.isfinite(wave).all():
                     raise ModelFailure("invalid_audio")
-                waves.append((wave, 24000, {"volume": self.audio.get_volume()}))
+                waves.append((wave, SAMPLE_RATE, {"volume": self.audio.get_volume()}))
         except ModelFailure as exc:
             if exc.code not in {"audio_stalled", "generation_limit", "cache_limit"} or not active():
                 raise
@@ -447,7 +442,7 @@ class Reader:
                     if not active():
                         break
                     check_generation_limit(metadata)
-                    if rate != 24000:
+                    if rate != SAMPLE_RATE:
                         raise ModelFailure("sample_rate")
                     wave = np.asarray(wave, dtype=np.float32).reshape(-1)
                     if not np.isfinite(wave).all():

@@ -11,6 +11,7 @@ import os
 import threading
 import time
 import uuid
+from version import SAMPLE_RATE
 
 
 class AudioOutputError(RuntimeError):
@@ -213,7 +214,7 @@ class AudioOutput:
         if not api or api["default_output_device"] < 0:
             raise AudioOutputError("No WASAPI output device")
         device = api["default_output_device"]
-        stream = self.sd.OutputStream(samplerate=24000, channels=1, dtype="float32",
+        stream = self.sd.OutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
             latency="low", callback=self._audio_callback, device=device,
             extra_settings=self.sd.WasapiSettings(auto_convert=True))
         self._stream = stream  # Failed start must still close the created stream.

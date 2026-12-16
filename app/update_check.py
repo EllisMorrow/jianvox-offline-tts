@@ -3,8 +3,8 @@ import json
 from urllib.request import Request, urlopen
 from packaging.version import Version
 
-RELEASE_URL = 'https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest'
-API_URL = 'https://api.github.com/repos/EllisMorrow/jianvox-offline-tts/releases/latest'
+RELEASE_URL = 'https://github.com/EllisMorrow/readskiff/releases/latest'
+API_URL = 'https://api.github.com/repos/EllisMorrow/readskiff/releases/latest'
 
 
 def is_newer(remote, local):
@@ -12,7 +12,7 @@ def is_newer(remote, local):
 
 
 def latest_version():
-    request = Request(API_URL, headers={'User-Agent': 'JianVox-update-check',
+    request = Request(API_URL, headers={'User-Agent': 'ReadSkiff-update-check',
                                       'Accept': 'application/vnd.github+json'})
     with urlopen(request, timeout=10) as response:
         payload = response.read(262145)

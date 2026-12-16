@@ -1,0 +1,7 @@
+customtkinter>=5.2.2
+darkdetect>=0.8.0
+pillow>=10.0.0
+numpy>=2.0.0
+sounddevice>=0.5.3
+soundfile>=0.13.1
+audiotsm>=0.1.2

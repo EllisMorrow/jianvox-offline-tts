@@ -4,6 +4,7 @@ import errno
 import shutil
 import tempfile
 import soundfile as sf
+from version import SAMPLE_RATE
 
 MP3_ENCODING = dict(format="MP3", subtype="MPEG_LAYER_III",
                     bitrate_mode="VARIABLE", compression_level=.7)
@@ -92,12 +93,12 @@ class MP3Export:
         if not self.target.parent.is_dir():
             raise ValueError("保存目录不存在，请重新选择。")
         try:
-            self.temp = tempfile.TemporaryFile(mode="w+b", prefix=".qwen-export-", dir=self.target.parent)
+            self.temp = tempfile.TemporaryFile(mode="w+b", prefix=".readskiff-export-", dir=self.target.parent)
         except OSError as exc:
             raise export_error(exc) from None
         self.io = _CheckedIO(self.temp)
         try:
-            self.writer = sf.SoundFile(self.io, mode="w", samplerate=24000, channels=1,
+            self.writer = sf.SoundFile(self.io, mode="w", samplerate=SAMPLE_RATE, channels=1,
                                         **MP3_ENCODING)
             self.io.check()
         except Exception as exc:
