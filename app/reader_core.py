@@ -433,57 +433,90 @@ class Reader:
 
     def _render_parts(self, model, request, parts, np, writer, completed, started):
         from tempo import Tempo
+        from loudness import SegmentLoudnessNormalizer, StreamingLoudnessMatcher
         active = lambda: self._active(request.number)
         total = sum(map(len, request.parts))
         last_activity = 0.0
-        for part in parts:
-            if not active():
-                break
-            tempo = Tempo(request.speed)
-            iterator = self._export_waves(model, request, part, np, active) if writer else model.stream(
-                part, request.speaker, request.style, active=active)
-            try:
-                for wave, rate, metadata in iterator:
-                    if not active():
-                        break
-                    check_generation_limit(metadata)
-                    if rate != 24000:
-                        raise ModelFailure("sample_rate")
-                    wave = np.asarray(wave, dtype=np.float32).reshape(-1)
-                    if not np.isfinite(wave).all():
-                        raise ModelFailure("invalid_audio")
-                    wave = tempo.process(wave)
-                    if len(wave):
+        export_volume = self.audio.get_volume() if writer else None
+        use_normalizer = bool(writer and not request.probe and len(parts) > 1)
+        normalizer = SegmentLoudnessNormalizer(
+            temp_dir=getattr(getattr(writer, "target", None), "parent", None)
+        ) if use_normalizer else None
+        matcher = StreamingLoudnessMatcher() if not writer else None
+        try:
+            for part in parts:
+                if not active():
+                    break
+                if matcher is not None:
+                    matcher.begin_segment()
+                tempo = Tempo(request.speed)
+                iterator = self._export_waves(model, request, part, np, active) if writer else model.stream(
+                    part, request.speaker, request.style, active=active)
+                try:
+                    for wave, rate, metadata in iterator:
+                        if not active():
+                            break
+                        check_generation_limit(metadata)
+                        if rate != 24000:
+                            raise ModelFailure("sample_rate")
+                        wave = np.asarray(wave, dtype=np.float32).reshape(-1)
+                        if not np.isfinite(wave).all():
+                            raise ModelFailure("invalid_audio")
+                        wave = tempo.process(wave)
+                        if len(wave):
+                            if writer:
+                                scaled = apply_volume(wave, export_volume)
+                                if normalizer is not None:
+                                    normalizer.add_chunk(scaled)
+                                else:
+                                    writer.write(scaled)
+                                now = time.perf_counter()
+                                if not request.probe and now - last_activity >= .5:
+                                    self.events.put(("export_activity", (
+                                        request.number, completed, total)))
+                                    last_activity = now
+                            else:
+                                out_chunk = matcher.process_chunk(wave)
+                                if len(out_chunk):
+                                    self.audio.put(request.number, out_chunk)
+                        # Backpressure is independent of model IPC: the child waits
+                        # for the next chunk request instead of queuing more audio.
+                        while not writer and self.audio.seconds() > 8 and active():
+                            if self._playback_expired() is not None:
+                                raise AudioOutputError("Playback device did not recover")
+                            with self.condition:
+                                self.condition.wait(timeout=.05)
+                finally:
+                    iterator.close()
+                if active():
+                    tail = tempo.process(np.empty(0, dtype=np.float32), final=True)
+                    if len(tail):
                         if writer:
-                            writer.write(apply_volume(wave, metadata["volume"]))
-                            now = time.perf_counter()
-                            if not request.probe and now - last_activity >= .5:
-                                self.events.put(("export_activity", (
-                                    request.number, completed, total)))
-                                last_activity = now
+                            scaled_tail = apply_volume(tail, export_volume)
+                            if normalizer is not None:
+                                normalizer.add_chunk(scaled_tail)
+                            else:
+                                writer.write(scaled_tail)
                         else:
-                            self.audio.put(request.number, wave)
-                    # Backpressure is independent of model IPC: the child waits
-                    # for the next chunk request instead of queuing more audio.
-                    while not writer and self.audio.seconds() > 8 and active():
-                        if self._playback_expired() is not None:
-                            raise AudioOutputError("Playback device did not recover")
-                        with self.condition:
-                            self.condition.wait(timeout=.05)
-            finally:
-                iterator.close()
-            if active():
-                tail = tempo.process(np.empty(0, dtype=np.float32), final=True)
-                if len(tail):
-                    if writer:
-                        writer.write(apply_volume(tail, self.audio.get_volume()))
-                    else:
-                        self.audio.put(request.number, tail)
-                completed += len(part)
-                if writer and not request.probe:
-                    elapsed = time.perf_counter() - started
-                    eta = elapsed * (total-completed) / max(1, completed)
-                    self.events.put(("export_progress", (request.number, completed, total, eta)))
+                            out_tail = matcher.process_chunk(tail)
+                            if len(out_tail):
+                                self.audio.put(request.number, out_tail)
+                    if normalizer is not None:
+                        normalizer.end_segment()
+                    if matcher is not None:
+                        rem = matcher.finish_segment()
+                        if len(rem):
+                            self.audio.put(request.number, rem)
+                    completed += len(part)
+                    if writer and not request.probe:
+                        elapsed = time.perf_counter() - started
+                        eta = elapsed * (total-completed) / max(1, completed)
+                        self.events.put(("export_progress", (request.number, completed, total, eta)))
+            if normalizer is not None and active():
+                normalizer.flush_to(writer, active=active)
+        finally:
+            if normalizer is not None:
+                normalizer.close()
         return completed
 
     def _run(self):

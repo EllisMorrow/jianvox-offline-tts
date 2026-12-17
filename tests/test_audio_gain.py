@@ -121,7 +121,8 @@ class GainTests(unittest.TestCase):
             before = decoded[rate//10:rate*9//10]
             after = decoded[rate*11//10:rate*19//10]
             measured_db = 20*math.log10(np.sqrt(np.mean(after**2))/np.sqrt(np.mean(before**2)))
-            self.assertAlmostEqual(measured_db, 9, delta=.3)
+            # Export volume is locked at export start so slider changes mid-export keep one consistent file level.
+            self.assertAlmostEqual(measured_db, 0, delta=.3)
             self.assertEqual(list(Path(folder).iterdir()), [target])
 
 

@@ -6,7 +6,7 @@ import tempfile
 import soundfile as sf
 
 MP3_ENCODING = dict(format="MP3", subtype="MPEG_LAYER_III",
-                    bitrate_mode="VARIABLE", compression_level=.7)
+                    bitrate_mode="VARIABLE", compression_level=.1)
 
 
 class ExportCancelled(Exception):

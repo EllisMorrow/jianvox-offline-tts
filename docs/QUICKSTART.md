@@ -1,10 +1,10 @@
 # 聆笺 JianVox 快速入门
 
-> 当前预发布版本：`v1.0.3`；最新稳定版：`v0.9.1`。版本列表见 [GitHub Releases](https://github.com/EllisMorrow/jianvox-offline-tts/releases)。
+> 当前预发布版本：`v1.0.4`；最新稳定版：`v0.9.1`。版本列表见 [GitHub Releases](https://github.com/EllisMorrow/jianvox-offline-tts/releases)。
 
 ## 1. Windows 独立客户端（推荐）
 
-1. 前往 [Releases](https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.0.3) 下载便携客户端 `JianVox-v1.0.3-windows-x64.zip`（约 **33.7 MiB**，仅含轻量客户端，不含模型与 PyTorch）。
+1. 前往 [Releases](https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.0.4) 下载便携客户端 `JianVox-v1.0.4-windows-x64.zip`（约 **33.7 MiB**，仅含轻量客户端，不含模型与 PyTorch）。
 2. 解压至任意普通文件夹，双击 **`JianVox.exe`** 启动（无需预装 Python、Git、CUDA Toolkit 或 FFmpeg）。
 3. 打开左侧 **模型与资源** 页面，可保持默认 `%LOCALAPPDATA%\JianVox` 或在首次准备前点击 **更改目录** 选择其他磁盘。
 4. 选择 **3 套官方源** 或 **3 套国内镜像** 方案，点击 **一键准备全部资源**，软件将在后台自动下载并 SHA-256 校验全部资源（约 **8.05 GB**），随后自动安装私有 Python 3.12.10、离线安装 PyTorch CUDA 依赖并验证 GPU。
