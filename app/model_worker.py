@@ -19,7 +19,7 @@ from pathlib import Path
 class ModelTimings:
     startup: float = 180.0
     chunk: float = 30.0
-    cancel: float = 2.0
+    cancel: float = 8.0
     shutdown: float = 2.0
     poll: float = .05
 
@@ -484,14 +484,26 @@ class ModelClient:
             self._terminate()
             raise
 
-    def _cancel(self):
+    def _cancel(self, *, closing=None):
         if self._connection is None:
+            return
+        if closing is not None and closing():
+            self._terminate()
             return
         try:
             self._send(("cancel",))
             deadline = time.monotonic() + self.timings.cancel
             while True:
-                packet = self._receive(max(.001, deadline - time.monotonic()))
+                if closing is not None and closing():
+                    self._terminate()
+                    return
+                packet = self._receive(
+                    max(.001, deadline - time.monotonic()),
+                    active=(lambda: not closing()) if closing is not None else None,
+                )
+                if packet is None:
+                    self._terminate()
+                    return
                 if packet[0] == "cancelled":
                     return
                 if packet[0] == "error" and packet[2]:
@@ -503,7 +515,7 @@ class ModelClient:
         except ModelFailure:
             self._terminate()
 
-    def stream(self, text, speaker, style, active=None):
+    def stream(self, text, speaker, style, active=None, *, closing=None):
         if not self.available:
             raise ModelFailure("worker_unavailable")
         if active is not None and not active():
@@ -533,7 +545,7 @@ class ModelClient:
         finally:
             if not completed and self.available:
                 try:
-                    self._cancel()
+                    self._cancel(closing=closing)
                 except ModelFailure:
                     # Cleanup must not mask the generation failure or
                     # GeneratorExit. start() still refuses a surviving worker.

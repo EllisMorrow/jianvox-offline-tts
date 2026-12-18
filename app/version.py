@@ -2,4 +2,4 @@
 APP_NAME = "聆笺 JianVox"
 APP_SLUG = "JianVox"
 REPOSITORY = "jianvox-offline-tts"
-VERSION = "1.1.0"
+VERSION = "1.1.1"

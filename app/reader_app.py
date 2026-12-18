@@ -108,6 +108,14 @@ class App:
         self.res_preparing = False
         self.res_active_target = None  # ("runtime" | model_id)
         self.res_cancel = None
+        self.speedtest_running = False
+        self.speedtest_cancel = None
+        self.speedtest_token = 0
+        self.speedtest_report = None
+        self.speedtest_model_id = self.preferences.model_id
+        self.speedtest_model_var = tk.StringVar(value=get_model(self.preferences.model_id).short_label)
+        self.speedtest_status_var = tk.StringVar(value="")
+        self.speedtest_summary_var = tk.StringVar(value="")
         self._gpu_ok = None
         self._last_storage_usage = None
         self.export_to_clipboard = False
@@ -479,11 +487,43 @@ class App:
         if not self.reader:
             self.show_error("界面预览模式不加载模型。")
             return
+        if not self.preferences.model_enabled:
+            self.show_error("请先在设置中开启语音模型。")
+            return
+        st = resource_manager.get_resource_status(model_id=self.preferences.model_id)
+        if not st["ready"]:
+            self.show_error("运行环境或当前语音模型尚未安装，请先在“模型与资源”中准备。")
+            return
         try:
-            self.reader.restart()
+            if not self.reader.model_enabled:
+                self.reader.ensure_loaded(model_id=self.preferences.model_id, model_path=st["model_dir"])
+            else:
+                self.reader.restart()
             self.status.set("正在重新加载本地声音，请稍候…")
+            self.refresh_resource_status()
         except ValueError as exc:
             self.show_error(str(exc))
+
+    def _not_ready_message(self) -> str:
+        prefs = getattr(self, "preferences", None)
+        if prefs is not None and not prefs.model_enabled:
+            return "请先在设置中开启语音模型。"
+        if not self.reader:
+            return "界面预览模式不加载模型。"
+        thread = getattr(self.reader, "thread", None)
+        if thread is not None and not thread.is_alive():
+            return "声音工作线程已停止，请退出程序后重新打开。"
+        if getattr(self.reader, "last_load_error", None) is not None:
+            return f"模型加载失败：{self.reader.last_load_error.message}"
+        if getattr(self.reader, "switching", False):
+            return "正在切换语音模型，请等待切换完成。"
+        if getattr(self.reader, "loading", False) or getattr(self.reader, "restart_pending", False):
+            return "声音仍在准备中，请等待窗口显示“已就绪”。"
+        if prefs is not None:
+            st = resource_manager.get_resource_status(model_id=prefs.model_id)
+            if not st["ready"]:
+                return "尚未安装运行环境或语音模型，请先在左侧“模型与资源”中准备。"
+        return "声音仍在准备中，请等待“已就绪”。"
 
     def report_issue(self, issue):
         self.last_issue = issue.code
@@ -690,11 +730,13 @@ class App:
                 self.model_status_vars[mid].set("未安装")
             elif mid == active_id:
                 if not self.preferences.model_enabled:
-                    self.model_status_vars[mid].set("当前选用")
+                    self.model_status_vars[mid].set("已关闭")
                 elif loaded_id == mid and reader and reader.ready:
                     self.model_status_vars[mid].set("使用中")
                 elif loading:
                     self.model_status_vars[mid].set("加载中…")
+                elif reader and getattr(reader, "last_load_error", None) is not None:
+                    self.model_status_vars[mid].set("加载失败")
                 else:
                     self.model_status_vars[mid].set("当前选用")
             else:
@@ -786,7 +828,11 @@ class App:
             return
 
         try:
-            self.reader.switch_model(spec.model_id, st["models"][spec.model_id]["dir"])
+            self.reader.switch_model(
+                spec.model_id,
+                st["models"][spec.model_id]["dir"],
+                enable_if_disabled=bool(self.preferences.model_enabled),
+            )
             if self.preferences.model_enabled:
                 self.status.set(f"正在切换至 {spec.name}…")
                 self.refresh_resource_status()
@@ -842,6 +888,9 @@ class App:
     def verify_single_model(self, model_id: str):
         if self.res_preparing:
             return
+        if self.speedtest_running:
+            self.show_error("正在进行下载源测速，请先等待完成或取消测速后再校验模型。")
+            return
         spec = get_model(model_id)
         self.res_preparing = True
         self.res_active_target = model_id
@@ -856,7 +905,7 @@ class App:
             try:
                 ok, msg = resource_manager.verify_model_integrity(cancel=self.res_cancel, model_id=model_id)
                 if ok:
-                    self.events.put(("res_done", msg))
+                    self.events.put(("res_verify_done", msg))
                 else:
                     self.events.put(("res_error", msg))
             except Exception as exc:
@@ -910,6 +959,118 @@ class App:
         self.download_source_desc.set(resource_manager.SOURCE_PROFILES[key]["desc"])
         self.persist()
 
+    def change_speedtest_model(self, short_label: str):
+        target = next((s for s in list_models() if s.short_label == short_label), None)
+        if target is None or target.model_id == self.speedtest_model_id:
+            return
+        self.speedtest_model_id = target.model_id
+        if hasattr(self, "speedtest_frame") and self.speedtest_frame.winfo_ismapped():
+            self.start_source_speedtest()
+
+    def start_source_speedtest(self):
+        if self.res_preparing:
+            self.show_error("正在下载或安装资源，请完成后再测速。")
+            return
+        if self.speedtest_running and self.speedtest_cancel is not None:
+            self.speedtest_cancel.set()
+        self.speedtest_token += 1
+        token = self.speedtest_token
+        self.speedtest_running = True
+        self.speedtest_cancel = threading.Event()
+        self.speedtest_report = None
+        model_id = getattr(self, "speedtest_model_id", None) or self.preferences.model_id
+        self.speedtest_model_id = model_id
+        if hasattr(self, "speedtest_model_var"):
+            self.speedtest_model_var.set(get_model(model_id).short_label)
+        if hasattr(self, "speedtest_frame") and not self.speedtest_frame.winfo_ismapped():
+            self.speedtest_frame.pack(fill="x", padx=18, pady=(0, 10), after=self.source_menu.master)
+        if hasattr(self, "speedtest_btn"):
+            self.speedtest_btn.configure(state="disabled", text="测速中…")
+        if hasattr(self, "speedtest_apply_btn"):
+            self.speedtest_apply_btn.configure(state="disabled")
+        if hasattr(self, "speedtest_rerun_btn"):
+            self.speedtest_rerun_btn.configure(state="disabled")
+        if hasattr(self, "speedtest_cancel_btn"):
+            self.speedtest_cancel_btn.configure(state="normal")
+        if hasattr(self, "speedtest_progress"):
+            self.speedtest_progress.set(0.0)
+        self.speedtest_status_var.set("准备测速…")
+        self.speedtest_summary_var.set(
+            f"正在为 {get_model(model_id).name} 执行受限真实下载测速（每个独立源上限 2 MiB）…"
+        )
+        self._render_speedtest_table(None)
+        cancel_ev = self.speedtest_cancel
+
+        def work():
+            import source_speedtest as sst
+            try:
+                report = sst.run_source_speedtest(
+                    model_id=model_id,
+                    cancel=cancel_ev,
+                    on_progress=lambda p: self.events.put(("speedtest_progress", (token, p))),
+                )
+                self.events.put(("speedtest_done", (token, report)))
+            except Exception as exc:
+                self.events.put(("speedtest_error", (token, str(exc))))
+
+        threading.Thread(target=work, daemon=True, name="source-speedtest").start()
+
+    def cancel_source_speedtest(self):
+        if self.speedtest_cancel is not None:
+            self.speedtest_cancel.set()
+            self.speedtest_status_var.set("正在取消…")
+
+    def collapse_speedtest_panel(self):
+        if self.speedtest_running:
+            self.cancel_source_speedtest()
+        if hasattr(self, "speedtest_frame"):
+            self.speedtest_frame.pack_forget()
+
+    def apply_recommended_source(self):
+        report = self.speedtest_report
+        if report is None or not report.recommended_key:
+            return
+        key = report.recommended_key
+        label = resource_manager.SOURCE_LABELS.get(key)
+        if not label:
+            return
+        self.download_source_label.set(label)
+        self.change_download_source(label)
+        self.status.set(f"已切换下载来源为：{label}（下次下载生效）。")
+
+    def _render_speedtest_table(self, report, *, results=None, recommended_key=None):
+        if not hasattr(self, "speedtest_table"):
+            return
+        for child in self.speedtest_table.winfo_children():
+            child.destroy()
+        rows = results if results is not None else (report.results if report is not None else None)
+        rec_key = recommended_key if results is not None else (report.recommended_key if report is not None else None)
+        if not rows:
+            return
+        import source_speedtest as sst
+        headers = ("下载方案", "模型速度", "环境速度", "预计纯下载")
+        for col, text in enumerate(headers):
+            self.ui.label(self.speedtest_table, text, 11, True, color=self.ui.colors["MUTED"]).grid(
+                row=0, column=col, sticky="w", padx=(0, 8), pady=(0, 4)
+            )
+        for row_idx, item in enumerate(rows, start=1):
+            is_rec = item.source_key == rec_key
+            name_text = f"★ {item.label}" if is_rec else item.label
+            if item.note:
+                name_text = f"{name_text}（{item.note}）"
+            self.ui.label(self.speedtest_table, name_text, 11, is_rec).grid(
+                row=row_idx, column=0, sticky="w", padx=(0, 8), pady=2
+            )
+            self.ui.label(self.speedtest_table, sst.format_speed(item.model_bps, item.model_error), 11).grid(
+                row=row_idx, column=1, sticky="w", padx=(0, 8), pady=2
+            )
+            self.ui.label(self.speedtest_table, sst.format_speed(item.env_bps, item.env_error), 11).grid(
+                row=row_idx, column=2, sticky="w", padx=(0, 8), pady=2
+            )
+            self.ui.label(self.speedtest_table, sst.format_eta(item.eta_seconds), 11, is_rec).grid(
+                row=row_idx, column=3, sticky="w", pady=2
+            )
+
     def open_data_root(self):
         root = get_data_root()
         root.mkdir(parents=True, exist_ok=True)
@@ -918,6 +1079,9 @@ class App:
     def choose_data_root(self):
         if self.res_preparing:
             self.show_error("正在下载或校验资源，请先暂停后再更改数据目录。")
+            return
+        if self.speedtest_running:
+            self.show_error("正在进行下载源测速，请先等待完成或取消测速后再更改数据目录。")
             return
         st = resource_manager.get_resource_status()
         if st["ready"]:
@@ -935,6 +1099,8 @@ class App:
         try:
             new_root = set_data_root(Path(chosen))
             self.data_root_var.set(str(new_root))
+            if self.reader is not None:
+                self.reader.sync_model_path()
             self.refresh_resource_status()
             self.status.set(f"已切换统一数据目录至：{new_root}")
         except OSError as exc:
@@ -942,6 +1108,9 @@ class App:
 
     def start_prepare_resources(self, model_id: str | None = None, mode: str = "full"):
         if self.res_preparing:
+            return
+        if self.speedtest_running:
+            self.show_error("正在进行下载源测速，请先等待完成或取消测速后再开始下载资源。")
             return
         target_id = model_id or self.preferences.model_id
         self.res_preparing = True
@@ -970,6 +1139,42 @@ class App:
                 self.events.put(("res_error", str(exc)))
 
         threading.Thread(target=work, daemon=True, name="resource-prepare").start()
+
+    def _post_install_auto_load(self, finished_target):
+        """Auto-load the prepared model after resource installation if user preference allows."""
+        if not self.reader or not self.preferences.model_enabled or self.reader.ready:
+            return
+        cur_st = resource_manager.get_resource_status(model_id=self.preferences.model_id)
+        if not cur_st["runtime_ready"]:
+            return
+        target_id = None
+        target_path = None
+        if cur_st["ready"]:
+            target_id = self.preferences.model_id
+            target_path = cur_st["model_dir"]
+        elif finished_target in MODEL_ORDER and cur_st["models"][finished_target]["installed"]:
+            target_id = finished_target
+            target_path = cur_st["models"][finished_target]["dir"]
+        else:
+            installed_models = [mid for mid in MODEL_ORDER if cur_st["models"][mid]["installed"]]
+            if installed_models:
+                target_id = installed_models[0]
+                target_path = cur_st["models"][target_id]["dir"]
+        if target_id is None:
+            return
+        if target_id != self.preferences.model_id:
+            self.preferences.model_id = target_id
+            self.persist()
+            self.sync_model_capabilities_ui()
+        try:
+            state = self.reader.ensure_loaded(model_id=target_id, model_path=target_path)
+            if state in {"loading", "switching"}:
+                spec = get_model(target_id)
+                self.status.set(f"资源已安装，正在加载 {spec.name}，请稍候…")
+                self.refresh_resource_status()
+        except ValueError as exc:
+            logging.warning("Auto-load after resource install failed: %s", exc)
+            self.show_error(f"资源已安装，但未能自动加载声音：{exc} 可点击“重新加载声音”重试。")
 
     def pause_prepare_resources(self):
         if self.res_cancel is not None:
@@ -1093,7 +1298,7 @@ class App:
             self.show_error("请先停止当前导出或预估，再朗读剪贴板。")
             return
         if not self.reader or not self.reader.ready:
-            self.show_error("声音仍在准备中，请等待“已就绪”。")
+            self.show_error(self._not_ready_message())
             return
         try:
             text, sequence = clipboard_text(with_sequence=True)
@@ -1103,7 +1308,7 @@ class App:
 
     def selection(self, started):
         if not self.reader or not self.reader.ready:
-            self.show_error("声音仍在准备中，请等待“已就绪”。")
+            self.show_error(self._not_ready_message())
             return
         if self.exporting or self.estimating:
             self.show_error("请先停止当前导出或预估，再朗读选中文字。")
@@ -1219,10 +1424,16 @@ class App:
                     self.status.set("已就绪，随时可以开始朗读。" if output is None or output.available else
                                     "声音已就绪，正在连接播放设备；MP3 导出可用。")
                     self.dot.configure(text_color=SUCCESS_COLOR)
+                    if hasattr(self, "preferences"):
+                        self.refresh_resource_status()
                 elif kind == "model_disabled":
                     self.status.set("语音模型已关闭，可在设置中开启。")
+                    if hasattr(self, "preferences"):
+                        self.refresh_resource_status()
                 elif kind == "engine_loading":
                     self.status.set("正在准备本地声音，请稍候…")
+                    if hasattr(self, "preferences"):
+                        self.refresh_resource_status()
                 elif kind == "audio_unavailable":
                     self.report_issue(RuntimeIssue("audio_unavailable", data))
                 elif kind == "audio_reconnected":
@@ -1231,6 +1442,8 @@ class App:
                         self.dot.configure(text_color=SUCCESS_COLOR)
                 elif kind == "issue":
                     self.report_issue(data)
+                    if hasattr(self, "preferences"):
+                        self.refresh_resource_status()
                 elif kind == "estimate_error" and data[0] is self.estimate_token:
                     self.finish_estimate()
                     self.show_error(data[1])
@@ -1388,6 +1601,15 @@ class App:
                     )
                 elif kind == "res_status":
                     self.res_detail.set(data)
+                elif kind == "res_verify_done":
+                    self.res_preparing = False
+                    self.res_active_target = None
+                    self.res_cancel = None
+                    self.res_prepare_btn.configure(state="normal")
+                    self.res_pause_btn.configure(state="disabled")
+                    self.res_task_frame.pack_forget()
+                    self.refresh_resource_status()
+                    self.status.set(data)
                 elif kind == "res_done":
                     finished_target = self.res_active_target
                     self.res_preparing = False
@@ -1398,21 +1620,7 @@ class App:
                     self.res_task_frame.pack_forget()
                     self.refresh_resource_status()
                     self.status.set(data)
-                    # Only auto-load if reader isn't ready yet and the prepared model is active or only installed model
-                    cur_st = resource_manager.get_resource_status(model_id=self.preferences.model_id)
-                    if (
-                        self.reader
-                        and not self.reader.ready
-                        and not self.reader.loading
-                        and self.preferences.model_enabled
-                    ):
-                        if cur_st["ready"]:
-                            try:
-                                self.reader.set_model_enabled(True)
-                            except ValueError:
-                                pass
-                        elif finished_target in MODEL_ORDER and cur_st["runtime_ready"] and cur_st["models"][finished_target]["installed"]:
-                            self.switch_to_model(finished_target)
+                    self._post_install_auto_load(finished_target)
                 elif kind == "res_error":
                     self.res_preparing = False
                     self.res_active_target = None
@@ -1422,6 +1630,50 @@ class App:
                     self.res_detail.set(f"处理未完成：{data}")
                     self.refresh_resource_status()
                     self.show_error(data)
+                elif kind == "speedtest_progress":
+                    token, p = data
+                    if token == self.speedtest_token:
+                        ratio = min(1.0, p["done"] / max(1, p["total"]))
+                        if hasattr(self, "speedtest_progress"):
+                            self.speedtest_progress.set(ratio)
+                        ep = p.get("endpoint") or ("模型源" if p["kind"] == "model" else "环境源")
+                        self.speedtest_status_var.set(f"{p['done']}/{p['total']} · {ep}")
+                        if p.get("results"):
+                            self._render_speedtest_table(None, results=p["results"], recommended_key=None)
+                elif kind == "speedtest_done":
+                    token, report = data
+                    if token == self.speedtest_token:
+                        self.speedtest_running = False
+                        self.speedtest_cancel = None
+                        self.speedtest_report = report
+                        if hasattr(self, "speedtest_btn"):
+                            self.speedtest_btn.configure(state="normal", text="测试速度")
+                        if hasattr(self, "speedtest_rerun_btn"):
+                            self.speedtest_rerun_btn.configure(state="normal")
+                        if hasattr(self, "speedtest_cancel_btn"):
+                            self.speedtest_cancel_btn.configure(state="disabled")
+                        if hasattr(self, "speedtest_apply_btn"):
+                            self.speedtest_apply_btn.configure(
+                                state="normal" if report.recommended_key else "disabled"
+                            )
+                        if hasattr(self, "speedtest_progress"):
+                            self.speedtest_progress.set(0.0 if report.cancelled else 1.0)
+                        self.speedtest_status_var.set("已取消" if report.cancelled else f"已完成（{report.model_name}）")
+                        self.speedtest_summary_var.set(report.summary)
+                        self._render_speedtest_table(report)
+                elif kind == "speedtest_error":
+                    token, msg = data
+                    if token == self.speedtest_token:
+                        self.speedtest_running = False
+                        self.speedtest_cancel = None
+                        if hasattr(self, "speedtest_btn"):
+                            self.speedtest_btn.configure(state="normal", text="测试速度")
+                        if hasattr(self, "speedtest_rerun_btn"):
+                            self.speedtest_rerun_btn.configure(state="normal")
+                        if hasattr(self, "speedtest_cancel_btn"):
+                            self.speedtest_cancel_btn.configure(state="disabled")
+                        self.speedtest_status_var.set("测速失败")
+                        self.speedtest_summary_var.set(f"测速出错：{msg}")
                 elif kind == "audio_warning":
                     logging.warning(data)
         except queue.Empty:
@@ -1433,6 +1685,8 @@ class App:
         self.closed = True
         if getattr(self, "res_cancel", None) is not None:
             self.res_cancel.set()
+        if getattr(self, "speedtest_cancel", None) is not None:
+            self.speedtest_cancel.set()
         self.save_playback()
         if self.reader:
             self.reader.close()

@@ -42,8 +42,8 @@ SOURCE_PROFILES = {
         "python": "https://www.python.org/ftp/python/",
     },
     "official_auto": {
-        "label": "官方③：官方自动选择",
-        "desc": "在 ModelScope 与 Hugging Face 间自动择优；依赖走官方源",
+        "label": "官方③：官方自动回退",
+        "desc": "模型优先 ModelScope，失败自动回退 Hugging Face；依赖走官方 PyPI / PyTorch 源",
         "model": "auto",
         "pypi": "https://pypi.org/simple/",
         "torch": "https://download.pytorch.org/whl/cu128/",
@@ -222,12 +222,15 @@ def resolve_manifest_for_source(manifest: dict, source_key: str) -> dict:
             else:
                 urls = [aliyun, nju, official]
         else:
+            pkg_suffix = next((u.split("/packages/", 1)[1] for u in orig_urls if "/packages/" in u), None)
             if "pypi.org" in profile["pypi"]:
-                urls = list(orig_urls)
+                urls = ([f"https://files.pythonhosted.org/packages/{pkg_suffix}"] if pkg_suffix else []) + list(orig_urls)
             elif "huaweicloud.com" in profile["pypi"]:
                 urls = sorted(orig_urls, key=lambda u: 0 if "huaweicloud" in u else 1)
             elif "mirrors.nju.edu.cn" in profile["pypi"]:
-                urls = sorted(orig_urls, key=lambda u: 0 if "nju.edu.cn" in u else 1)
+                urls = ([f"https://mirrors.nju.edu.cn/pypi/web/packages/{pkg_suffix}"] if pkg_suffix else []) + sorted(
+                    orig_urls, key=lambda u: 0 if "nju.edu.cn" in u else 1
+                )
             else:
                 urls = sorted(orig_urls, key=lambda u: 0 if "aliyun" in u else 1)
 

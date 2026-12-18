@@ -679,8 +679,61 @@ class ReaderUI:
             text_color=INK, dropdown_fg_color=PANEL, dropdown_text_color=INK, dropdown_hover_color=SELECTED,
             font=self.font(12), dropdown_font=self.font(12))
         app.source_menu.pack(side="left")
+        app.speedtest_btn = self.button(src_row, "测试速度", app.start_source_speedtest, role="quiet", width=84, height=32)
+        app.speedtest_btn.pack(side="left", padx=(8, 0))
         self.label(storage_card, textvariable=app.download_source_desc, size=11, color=MUTED,
-                   wraplength=540, justify="left").pack(anchor="w", padx=(86, 18), pady=(0, 10))
+                   wraplength=540, justify="left").pack(anchor="w", padx=(86, 18), pady=(0, 8))
+
+        # Collapsible speedtest panel (hidden until user clicks "测试速度")
+        app.speedtest_frame = self.themed(ctk.CTkFrame, storage_card, fg_color=FIELD, corner_radius=10,
+                                          border_width=1, border_color=BORDER)
+        st_head = self.themed(ctk.CTkFrame, app.speedtest_frame, fg_color="transparent")
+        st_head.pack(fill="x", padx=12, pady=(10, 4))
+        self.label(st_head, "下载源测速", 12, True).pack(side="left")
+        app.speedtest_model_menu = self.themed(
+            ctk.CTkOptionMenu, st_head, variable=app.speedtest_model_var,
+            values=[s.short_label for s in list_models()],
+            command=app.change_speedtest_model,
+            width=126, height=26, corner_radius=8,
+            fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER,
+            text_color=INK, dropdown_fg_color=PANEL, dropdown_text_color=INK, dropdown_hover_color=SELECTED,
+            font=self.font(11), dropdown_font=self.font(11),
+        )
+        app.speedtest_model_menu.pack(side="left", padx=(8, 0))
+        self.label(st_head, textvariable=app.speedtest_status_var, size=11, color=MUTED).pack(side="right")
+
+        app.speedtest_progress = self.themed(ctk.CTkProgressBar, app.speedtest_frame, height=5,
+                                             fg_color=TRACK, progress_color=ACCENT)
+        app.speedtest_progress.set(0)
+        app.speedtest_progress.pack(fill="x", padx=12, pady=(0, 6))
+
+        app.speedtest_table = self.themed(ctk.CTkFrame, app.speedtest_frame, fg_color="transparent")
+        app.speedtest_table.pack(fill="x", padx=12, pady=(0, 6))
+        app.speedtest_table.grid_columnconfigure(0, weight=3)
+        app.speedtest_table.grid_columnconfigure(1, weight=2)
+        app.speedtest_table.grid_columnconfigure(2, weight=2)
+        app.speedtest_table.grid_columnconfigure(3, weight=2)
+
+        app.speedtest_summary_label = self.label(
+            app.speedtest_frame, textvariable=app.speedtest_summary_var, size=11, color=INK,
+            wraplength=520, justify="left",
+        )
+        app.speedtest_summary_label.pack(anchor="w", padx=12, pady=(0, 6))
+
+        st_btns = self.themed(ctk.CTkFrame, app.speedtest_frame, fg_color="transparent")
+        st_btns.pack(anchor="w", padx=12, pady=(0, 10))
+        app.speedtest_apply_btn = self.button(st_btns, "使用推荐方案", app.apply_recommended_source,
+                                              role="primary", width=110, height=28)
+        app.speedtest_apply_btn.pack(side="left")
+        app.speedtest_rerun_btn = self.button(st_btns, "重新测速", app.start_source_speedtest,
+                                              role="quiet", width=80, height=28)
+        app.speedtest_rerun_btn.pack(side="left", padx=(6, 0))
+        app.speedtest_cancel_btn = self.button(st_btns, "取消", app.cancel_source_speedtest,
+                                               role="quiet", width=64, height=28)
+        app.speedtest_cancel_btn.pack(side="left", padx=(6, 0))
+        app.speedtest_collapse_btn = self.button(st_btns, "收起", app.collapse_speedtest_panel,
+                                                 role="quiet", width=64, height=28)
+        app.speedtest_collapse_btn.pack(side="left", padx=(6, 0))
 
         dir_row = self.themed(ctk.CTkFrame, storage_card, fg_color="transparent")
         dir_row.pack(fill="x", padx=18, pady=(0, 10))

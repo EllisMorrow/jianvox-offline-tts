@@ -6,6 +6,7 @@ $py = if (Test-Path ".build_venv\Scripts\pyinstaller.exe") { ".build_venv\Script
     --name JianVox `
     --icon "assets\app.ico" `
     --paths "app" `
+    --hidden-import source_speedtest `
     --add-data "assets;assets" `
     --add-data "app\worker_entry.py;app" `
     --add-data "scripts\download_manifest.json;scripts" `

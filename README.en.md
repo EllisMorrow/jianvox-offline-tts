@@ -88,7 +88,7 @@ Both models support **9 preset voices, 10 languages, 24 kHz streaming playback, 
 
 1. **Download**: Go to the [Latest Release](https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest) and download `JianVox-vX.Y.Z-windows-x64.zip` (~**33.8 MiB**; regular users do not need GitHub's auto-generated `Source code` archives).
 2. **Extract & Launch**: Unzip the folder and double-click `JianVox.exe`.
-3. **Prepare a Model**: Open **模型与资源 (Models & Resources)**, choose your storage folder and download source (3 official + 3 CN mirrors), and click **一键准备并使用 (One-Click Setup)** on either 1.7B or 0.6B.
+3. **Prepare a Model**: Open **模型与资源 (Models & Resources)**, choose your storage folder and download source (3 official + 3 CN mirrors, with optional **Speed Test** using bounded real downloads and one-click recommendation), and click **一键准备并使用 (One-Click Setup)** on either 1.7B or 0.6B.
 4. **Start Listening**: Highlight text in a supported app and press <kbd>F4</kbd>, or paste text into JianVox to listen or export MP3.
 
 > **Upgrading from v0.9.1 / v1.0.x**: Existing compatible 1.7B models and runtimes are automatically reused without re-downloading. See [Quick Start Guide](docs/QUICKSTART.md) for details.
