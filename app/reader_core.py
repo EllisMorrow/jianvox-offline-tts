@@ -9,6 +9,7 @@ from pathlib import Path
 from collections import deque
 from dataclasses import dataclass
 from settings import LOCAL, DEFAULT_STYLE, model_directory
+from model_registry import DEFAULT_MODEL_ID, get_model, resolve_model_id
 from export_plan import build_export_plan, ExportPlan
 from model_worker import ModelClient, ModelFailure
 from audio_output import AudioOutput, AudioOutputError
@@ -193,7 +194,8 @@ class AudioBuffer:
 class Reader:
     PLAYBACK_RECOVERY_SECONDS = 15.0
 
-    def __init__(self, events, model_path=None, *, model_factory=None, output_factory=None, model_enabled=True):
+    def __init__(self, events, model_path=None, *, model_factory=None, output_factory=None,
+                 model_enabled=True, model_id=None):
         self.events = events
         self.lock = threading.Lock()
         self.condition = threading.Condition(self.lock)
@@ -209,11 +211,15 @@ class Reader:
         self.restart_pending = False
         self.model_enabled = model_enabled
         self.loading = model_enabled
+        self.switching = False
+        self._switch_target = None
+        self.model_id = resolve_model_id(model_id)
+        self.loaded_model_id = None
         self.audio_missing_since = None
         self.model_factory = model_factory or ModelClient
         self.output_factory = output_factory or (
             lambda events, callback: AudioOutput(events, callback, activity=self.audio.needs_output))
-        self.model_path = model_path or model_directory()
+        self.model_path = model_path or model_directory(self.model_id)
         self.thread = threading.Thread(target=self._run, name="offline-tts", daemon=True)
         self.thread.start()
 
@@ -231,7 +237,8 @@ class Reader:
                 raise ValueError("声音仍在准备中，请等待窗口显示“已就绪”。"
                                  if getattr(self, "model_enabled", True) else "请先在设置中开启语音模型。")
             self.number += 1
-            request = Request(self.number, parts, speaker, style, started or time.perf_counter(), speed,
+            eff_style = style if get_model(getattr(self, "model_id", DEFAULT_MODEL_ID)).supports_instruct else ""
+            request = Request(self.number, parts, speaker, eff_style, started or time.perf_counter(), speed,
                               Path(output) if output else None, plan=plan)
             if output:
                 self.export_number = request.number
@@ -256,7 +263,8 @@ class Reader:
                 if self.audio.active:
                     raise ValueError("请在没有朗读或导出任务时进行估算。")
                 self.number += 1
-                request = Request(self.number, samples, speaker, style,
+                eff_style = style if get_model(getattr(self, "model_id", DEFAULT_MODEL_ID)).supports_instruct else ""
+                request = Request(self.number, samples, speaker, eff_style,
                                   time.perf_counter(), speed=speed or 1.0, output=None, probe=True,
                                   encoded_probe=speed is not None)
                 self.probe_number = request.number
@@ -298,7 +306,7 @@ class Reader:
 
     def set_model_enabled(self, enabled):
         with self.condition:
-            if (self.closed or self.loading or self.restart_pending
+            if (self.closed or self.loading or self.switching or self.restart_pending
                     or self.pending is not None or self.running_number is not None
                     or self.export_number is not None or self.probe_number is not None or self.audio.active):
                 raise ValueError("请等声音准备完成，或停止当前任务后再切换模型。")
@@ -307,13 +315,32 @@ class Reader:
             self.restart_pending = True
             self.condition.notify()
 
+    def switch_model(self, target_model_id: str, target_model_path: Path | None = None):
+        target_id = resolve_model_id(target_model_id)
+        target_path = Path(target_model_path) if target_model_path is not None else model_directory(target_id)
+        with self.condition:
+            if (self.closed or self.loading or self.switching or self.restart_pending
+                    or self.pending is not None or self.running_number is not None
+                    or self.export_number is not None or self.probe_number is not None or self.audio.active):
+                raise ValueError("请先停止当前任务，再切换语音模型。")
+            if not self.model_enabled:
+                self.model_id = target_id
+                self.model_path = target_path
+                self.events.put(("model_switched", (target_id, False)))
+                return
+            self.ready = False
+            self.switching = True
+            self.loading = True
+            self._switch_target = (target_id, target_path)
+            self.condition.notify()
+
     def restart(self):
         with self.condition:
             if not self.model_enabled:
                 raise ValueError("请先在设置中开启语音模型。")
             if self.closed:
                 raise ValueError("程序正在退出。")
-            if self.loading:
+            if self.loading or self.switching:
                 raise ValueError("声音正在准备中，请等待当前准备完成。")
             if not self.thread.is_alive():
                 raise ValueError("声音工作线程已停止，请退出程序后重新打开。")
@@ -535,17 +562,73 @@ class Reader:
                     try:
                         if model.start(active=lambda: not self.closed):
                             self.ready = True
+                            self.loaded_model_id = self.model_id
                             self.events.put(("ready", ""))
                     except Exception as exc:
+                        self.loaded_model_id = None
                         self.events.put(("issue", describe_error(exc)))
                     finally:
                         self.loading = False
                     load_requested = False
                 with self.condition:
                     woke = self.condition.wait_for(
-                        lambda: self.closed or self.restart_pending or self.pending is not None, timeout=.25)
+                        lambda: self.closed or self.restart_pending or self._switch_target is not None or self.pending is not None, timeout=.25)
                     if self.closed:
                         break
+                    if self._switch_target is not None:
+                        target_id, target_path = self._switch_target
+                        self._switch_target = None
+                        prev_id, prev_path = self.model_id, self.model_path
+                        prev_loaded = self.loaded_model_id
+                        try:
+                            model.close()
+                        except ModelFailure as exc:
+                            self.switching = False
+                            self.loading = False
+                            self.loaded_model_id = None
+                            self.events.put(("model_switch_failed", (target_id, describe_error(exc))))
+                            continue
+                        self.loaded_model_id = None
+                        self.events.put(("model_switching", target_id))
+                        new_model = self.model_factory(target_path)
+                        try:
+                            if new_model.start(active=lambda: not self.closed):
+                                model = new_model
+                                self.model_id = target_id
+                                self.model_path = target_path
+                                self.loaded_model_id = target_id
+                                self.ready = True
+                                self.switching = False
+                                self.loading = False
+                                self.events.put(("model_switched", (target_id, True)))
+                                self.events.put(("ready", ""))
+                            else:
+                                new_model.close()
+                                self.switching = False
+                                self.loading = False
+                        except Exception as exc:
+                            try:
+                                new_model.close()
+                            except Exception:
+                                pass
+                            issue = describe_error(exc)
+                            # Try once to recover previous working model if it differed
+                            if prev_loaded and prev_id != target_id and not self.closed:
+                                try:
+                                    fallback = self.model_factory(prev_path)
+                                    if fallback.start(active=lambda: not self.closed):
+                                        model = fallback
+                                        self.model_id = prev_id
+                                        self.model_path = prev_path
+                                        self.loaded_model_id = prev_id
+                                        self.ready = True
+                                        self.events.put(("ready", ""))
+                                except Exception:
+                                    pass
+                            self.switching = False
+                            self.loading = False
+                            self.events.put(("model_switch_failed", (target_id, issue)))
+                        continue
                     if self.restart_pending:
                         self.restart_pending = False
                         self.loading = self.model_enabled
@@ -553,8 +636,10 @@ class Reader:
                             model.close()
                         except ModelFailure as exc:
                             self.loading = False
+                            self.loaded_model_id = None
                             self.events.put(("issue", describe_error(exc)))
                             continue
+                        self.loaded_model_id = None
                         if not self.model_enabled:
                             self.events.put(("model_disabled", None))
                         load_requested = self.model_enabled

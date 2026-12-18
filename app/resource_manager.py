@@ -1,6 +1,6 @@
-"""Built-in resource manager for JianVox v1.0.0: 6 download source profiles,
-legacy resource auto-reuse, resumable HTTPS downloads, SHA-256 verification,
-and offline private Python 3.12 runtime setup.
+"""Built-in resource manager for JianVox v1.1.0: shared Python 3.12 runtime,
+multi-model manifest/verification/repair/deletion, 6 download source profiles,
+legacy resource auto-reuse, and dynamic disk-space estimation.
 """
 from __future__ import annotations
 
@@ -12,14 +12,16 @@ import shutil
 import subprocess
 import threading
 import time
-from urllib.parse import urlsplit
 
+from model_registry import DEFAULT_MODEL_ID, MODEL_ORDER, get_model, list_models
 from settings import (
+    LOCAL,
     PROJECT,
     get_data_root,
     model_directory,
     runtime_python,
     script_path,
+    write_json,
 )
 
 SOURCE_PROFILES = {
@@ -79,11 +81,11 @@ SOURCE_CHOICES = {v["label"]: k for k, v in SOURCE_PROFILES.items()}
 
 def format_size(num_bytes: float) -> str:
     value = float(max(0, num_bytes))
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if value < 1024 or unit == "TB":
-            return f"{value:.2f} {unit}" if unit in ("GB", "TB") else f"{value:.1f} {unit}"
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            return f"{value:.2f} {unit}" if unit in ("GiB", "TiB") else f"{value:.1f} {unit}"
         value /= 1024
-    return f"{value:.2f} TB"
+    return f"{value:.2f} TiB"
 
 
 def detect_gpu_summary() -> tuple[bool, str]:
@@ -109,6 +111,45 @@ def detect_gpu_summary() -> tuple[bool, str]:
         return False, "无法读取 NVIDIA 显卡状态，请检查驱动。"
 
 
+def detect_runtime_details(data_root: Path | None = None) -> dict:
+    """Collect lightweight runtime/GPU details for the '详细信息' view."""
+    st = get_resource_status(data_root)
+    gpu_ok, gpu_text = detect_gpu_summary()
+    rt_py = st["runtime_python"]
+    py_ver = "未安装"
+    torch_ver = "未安装"
+    engine_ver = "未安装"
+    if rt_py and rt_py.is_file():
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            out = subprocess.check_output(
+                [
+                    str(rt_py), "-c",
+                    "import sys, importlib.metadata as m; "
+                    "print(sys.version.split()[0]); "
+                    "print(m.version('torch')); "
+                    "print(m.version('faster-qwen3-tts'))",
+                ],
+                stderr=subprocess.DEVNULL,
+                timeout=8,
+                creationflags=creationflags,
+                text=True,
+            ).strip().splitlines()
+            if len(out) >= 3:
+                py_ver, torch_ver, engine_ver = out[0], out[1], out[2]
+        except Exception:
+            py_ver = "3.12（已检测到）"
+    return {
+        "gpu_ok": gpu_ok,
+        "gpu_text": gpu_text,
+        "python_version": py_ver,
+        "torch_version": torch_ver,
+        "engine_version": engine_ver,
+        "runtime_path": str(rt_py.parent.parent) if rt_py else "未安装",
+        "runtime_ready": st["runtime_ready"],
+    }
+
+
 def load_manifest_summary() -> tuple[int, int]:
     """Return (file_count, total_bytes) from original download_manifest.json."""
     mpath = script_path("download_manifest.json")
@@ -119,10 +160,33 @@ def load_manifest_summary() -> tuple[int, int]:
     return len(files), sum(int(f.get("size", 0)) for f in files)
 
 
+def load_runtime_manifest() -> dict:
+    """Return shared runtime (Python + wheels) items from download_manifest.json."""
+    mpath = script_path("download_manifest.json")
+    if not mpath.is_file():
+        return {"schema": 1, "files": []}
+    data = json.loads(mpath.read_text(encoding="utf-8"))
+    files = [i for i in data.get("files", []) if not i.get("path", "").startswith("模型/")]
+    return {**data, "files": files}
+
+
+def load_model_manifest(model_id: str | None = None) -> dict:
+    """Return manifest dict containing only the files for the specified model_id."""
+    spec = get_model(model_id)
+    mpath = script_path(spec.manifest_file)
+    if not mpath.is_file():
+        return {"schema": 1, "model_id": spec.model_id, "model": spec.repo_id, "files": []}
+    data = json.loads(mpath.read_text(encoding="utf-8"))
+    prefix = f"{spec.dir_name}/"
+    files = [i for i in data.get("files", []) if prefix in i.get("path", "")]
+    return {**data, "model_id": spec.model_id, "model": spec.repo_id, "files": files}
+
+
 def resolve_manifest_for_source(manifest: dict, source_key: str) -> dict:
-    """Rewrite/reorder each of the 117 manifest items' URLs according to source_key
+    """Rewrite/reorder manifest items' URLs according to source_key
     while strictly preserving pinned sizes, paths, and SHA-256 hashes."""
     profile = SOURCE_PROFILES.get(source_key, SOURCE_PROFILES["cn_aliyun"])
+    model_specs = list_models()
     resolved_files = []
     for item in manifest.get("files", []):
         new_item = dict(item)
@@ -130,10 +194,11 @@ def resolve_manifest_for_source(manifest: dict, source_key: str) -> dict:
         path = item["path"]
         urls: list[str] = []
 
-        if "Qwen3-TTS-12Hz-1.7B-CustomVoice/" in path:
-            rel = path.split("Qwen3-TTS-12Hz-1.7B-CustomVoice/", 1)[1]
-            ms_url = orig_urls[0] if orig_urls else f"https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice/resolve/master/{rel}"
-            hf_url = f"https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice/resolve/main/{rel}"
+        matched_spec = next((s for s in model_specs if f"{s.dir_name}/" in path), None)
+        if matched_spec is not None:
+            rel = path.split(f"{matched_spec.dir_name}/", 1)[1]
+            ms_url = orig_urls[0] if orig_urls else f"https://modelscope.cn/models/{matched_spec.repo_id}/resolve/master/{rel}"
+            hf_url = f"https://huggingface.co/{matched_spec.repo_id}/resolve/main/{rel}"
             if profile["model"] == "huggingface":
                 urls = [hf_url, ms_url]
             elif profile["model"] == "auto":
@@ -157,9 +222,7 @@ def resolve_manifest_for_source(manifest: dict, source_key: str) -> dict:
             else:
                 urls = [aliyun, nju, official]
         else:
-            # Ordinary PyPI wheels/sdists: prioritize chosen mirror/official, keep verified originals as fallback
             if "pypi.org" in profile["pypi"]:
-                # Keep original verified URLs as fallback after official PyPI if present
                 urls = list(orig_urls)
             elif "huaweicloud.com" in profile["pypi"]:
                 urls = sorted(orig_urls, key=lambda u: 0 if "huaweicloud" in u else 1)
@@ -168,7 +231,6 @@ def resolve_manifest_for_source(manifest: dict, source_key: str) -> dict:
             else:
                 urls = sorted(orig_urls, key=lambda u: 0 if "aliyun" in u else 1)
 
-        # Deduplicate while preserving order
         seen = set()
         deduped = []
         for u in urls + orig_urls:
@@ -180,37 +242,82 @@ def resolve_manifest_for_source(manifest: dict, source_key: str) -> dict:
     return {**manifest, "files": resolved_files}
 
 
-def get_resource_status(data_root: Path | None = None) -> dict:
-    """Fast status check across specified or active unified data root."""
-    root = Path(data_root).resolve() if data_root else get_data_root()
-    if data_root is not None:
-        model_dir = root / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
-        rt_py = root / "runtime" / "environment" / "Scripts" / "python.exe"
-        if not rt_py.is_file():
-            rt_py = None
-    else:
-        model_dir = model_directory()
-        rt_py = runtime_python()
-    model_ok = (
+def _is_model_dir_complete(model_dir: Path) -> bool:
+    return (
         (model_dir / "config.json").is_file()
         and (model_dir / "model.safetensors").is_file()
         and (model_dir / "speech_tokenizer" / "model.safetensors").is_file()
     )
+
+
+def _dir_size(path: Path) -> int:
+    if not path.is_dir():
+        return 0
+    total = 0
+    for f in path.rglob("*"):
+        if f.is_file() and not f.is_symlink():
+            try:
+                total += f.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def get_model_status(model_id: str | None = None, data_root: Path | None = None) -> dict:
+    spec = get_model(model_id)
+    root = Path(data_root).resolve() if data_root is not None else get_data_root()
+    mdir = model_directory(spec.model_id, data_root=data_root)
+    installed = _is_model_dir_complete(mdir)
+    managed_root = (root / "models" / spec.dir_name).resolve()
+    try:
+        managed = mdir.resolve() == managed_root
+    except OSError:
+        managed = False
+    legacy_reused = installed and not managed
+    return {
+        "model_id": spec.model_id,
+        "name": spec.name,
+        "dir": mdir,
+        "installed": installed,
+        "managed": managed,
+        "legacy_reused": legacy_reused,
+    }
+
+
+def get_resource_status(data_root: Path | None = None, model_id: str | None = None) -> dict:
+    """Fast status check across specified or active unified data root."""
+    root = Path(data_root).resolve() if data_root is not None else get_data_root()
+    active_spec = get_model(model_id)
+    if data_root is not None:
+        rt_py = root / "runtime" / "environment" / "Scripts" / "python.exe"
+        if not rt_py.is_file():
+            rt_py = None
+    else:
+        rt_py = runtime_python()
     runtime_ok = rt_py is not None and rt_py.is_file()
     deps_ok = False
     if runtime_ok:
         sp = rt_py.parent.parent / "Lib" / "site-packages"
         deps_ok = (sp / "torch").is_dir() and (sp / "faster_qwen3_tts").is_dir()
-    legacy_reused = model_ok and not str(model_dir).startswith(str(root))
+    runtime_ready = runtime_ok and deps_ok
+
+    models = {mid: get_model_status(mid, data_root=data_root) for mid in MODEL_ORDER}
+    active_model = models[active_spec.model_id]
+    installed_count = sum(1 for m in models.values() if m["installed"])
     return {
         "data_root": root,
-        "model_dir": model_dir,
-        "model_ok": model_ok,
+        "active_model_id": active_spec.model_id,
+        "model_dir": active_model["dir"],
+        "model_ok": active_model["installed"],
         "runtime_python": rt_py,
         "runtime_ok": runtime_ok,
         "deps_ok": deps_ok,
-        "ready": model_ok and runtime_ok and deps_ok,
-        "legacy_reused": legacy_reused,
+        "runtime_ready": runtime_ready,
+        "ready": active_model["installed"] and runtime_ready,
+        "legacy_reused": active_model["legacy_reused"],
+        "models": models,
+        "installed_count": installed_count,
+        "total_models": len(MODEL_ORDER),
     }
 
 
@@ -224,54 +331,296 @@ def sha256_file(path: Path, cancel: threading.Event | None = None) -> str:
     return h.hexdigest().lower()
 
 
-def verify_model_integrity(cancel: threading.Event | None = None) -> tuple[bool, str]:
-    """Verify Qwen3-TTS model files against original download_manifest.json SHA-256."""
-    mpath = script_path("download_manifest.json")
-    if not mpath.is_file():
-        return False, "缺少原始下载清单 download_manifest.json。"
-    model_dir = model_directory()
+def verify_model_integrity(
+    cancel: threading.Event | None = None,
+    *,
+    model_id: str | None = None,
+    data_root: Path | None = None,
+) -> tuple[bool, str]:
+    """Verify specified model files against its pinned manifest SHA-256."""
+    spec = get_model(model_id)
+    manifest = load_model_manifest(spec.model_id)
+    model_items = manifest.get("files", [])
+    if not model_items:
+        return False, f"缺少 {spec.name} 的下载清单 {spec.manifest_file}。"
+    model_dir = model_directory(spec.model_id, data_root=data_root)
     if not model_dir.is_dir():
-        return False, "尚未准备 Qwen3-TTS 1.7B 模型。"
-    manifest = json.loads(mpath.read_text(encoding="utf-8"))
-    model_items = [i for i in manifest.get("files", []) if "Qwen3-TTS-12Hz-1.7B-CustomVoice/" in i["path"]]
+        return False, f"尚未准备 {spec.name} 模型。"
+    prefix = f"{spec.dir_name}/"
     for item in model_items:
-        rel = item["path"].split("Qwen3-TTS-12Hz-1.7B-CustomVoice/", 1)[1]
+        rel = item["path"].split(prefix, 1)[1]
         fpath = model_dir / rel
         if not fpath.is_file() or fpath.stat().st_size != item["size"]:
             return False, f"模型文件缺失或大小不匹配：{rel}"
         if sha256_file(fpath, cancel=cancel) != item["sha256"].lower():
             return False, f"模型文件 SHA-256 校验失败：{rel}"
-    return True, f"模型完整性校验通过（共 {len(model_items)} 个核心文件全部匹配原版 SHA-256）。"
+    return True, f"{spec.name} 完整性校验通过（共 {len(model_items)} 个核心文件全部匹配官方 SHA-256）。"
 
 
-def clean_download_cache() -> int:
-    """Remove redundant wheel/installer archives after offline setup is verified."""
-    st = get_resource_status()
-    if not st["ready"]:
-        raise RuntimeError("请先确保模型与运行环境已就绪，再清理下载缓存。")
-    freed = 0
-    for base in (get_data_root() / "downloads", PROJECT / ".downloads"):
+def _find_reusable_model_file(
+    target_model_id: str,
+    rel: str,
+    expected_size: int,
+    expected_sha: str,
+    data_root: Path | None = None,
+) -> Path | None:
+    """Look for an already-installed sibling model file with identical size and SHA-256."""
+    for other_id in MODEL_ORDER:
+        if other_id == target_model_id:
+            continue
+        other_dir = model_directory(other_id, data_root=data_root)
+        cand = other_dir / rel
+        if cand.is_file() and not cand.is_symlink():
+            try:
+                if cand.stat().st_size == expected_size and sha256_file(cand) == expected_sha.lower():
+                    return cand
+            except OSError:
+                pass
+    return None
+
+
+def estimate_install_plan(
+    model_id: str | None = None,
+    *,
+    include_runtime: bool = True,
+    data_root: Path | None = None,
+) -> dict:
+    """Dynamically calculate download bytes, install bytes, and required free space."""
+    spec = get_model(model_id)
+    root = Path(data_root).resolve() if data_root is not None else get_data_root()
+    st = get_resource_status(data_root=data_root, model_id=spec.model_id)
+    downloads_root = root / "downloads"
+
+    need_runtime = include_runtime and not st["runtime_ready"]
+    runtime_dl = 0
+    runtime_install = 0
+    if need_runtime:
+        rt_manifest = load_runtime_manifest()
+        for item in rt_manifest.get("files", []):
+            sz = int(item.get("size", 0))
+            dst = downloads_root / Path(item["path"])
+            if not (dst.is_file() and dst.stat().st_size == sz):
+                runtime_dl += sz
+        # Installed Python 3.12 + PyTorch CUDA venv typically occupies ~7.5 GB
+        runtime_install = int(7.5 * 1024**3)
+
+    model_manifest = load_model_manifest(spec.model_id)
+    model_dir = st["models"][spec.model_id]["dir"]
+    prefix = f"{spec.dir_name}/"
+    model_dl = 0
+    model_install = 0
+    reusable_bytes = 0
+    for item in model_manifest.get("files", []):
+        sz = int(item.get("size", 0))
+        rel = item["path"].split(prefix, 1)[1]
+        model_install += sz
+        if (model_dir / rel).is_file() and (model_dir / rel).stat().st_size == sz:
+            continue
+        dl_cand = downloads_root / Path(item["path"])
+        if dl_cand.is_file() and dl_cand.stat().st_size == sz:
+            continue
+        # Fast size-based check for sibling reuse (exact SHA-256 verified during actual copy)
+        reused = False
+        for other_id in MODEL_ORDER:
+            if other_id == spec.model_id:
+                continue
+            other_cand = st["models"][other_id]["dir"] / rel
+            if other_cand.is_file():
+                try:
+                    if other_cand.stat().st_size == sz:
+                        reused = True
+                        break
+                except OSError:
+                    pass
+        if reused:
+            reusable_bytes += sz
+        else:
+            model_dl += sz
+
+    download_bytes = runtime_dl + model_dl
+    # Required free space: downloads + staging/install + 1 GB safety margin
+    safety_margin = 1 * 1024**3
+    required_free = download_bytes + (runtime_install if need_runtime else 0) + (
+        0 if st["models"][spec.model_id]["installed"] else model_install
+    ) + safety_margin
+
+    return {
+        "model_id": spec.model_id,
+        "need_runtime": need_runtime,
+        "download_bytes": download_bytes,
+        "runtime_download_bytes": runtime_dl,
+        "model_download_bytes": model_dl,
+        "reusable_bytes": reusable_bytes,
+        "install_bytes": (runtime_install if need_runtime else 0) + model_install,
+        "model_install_bytes": model_install,
+        "required_free_bytes": required_free,
+    }
+
+
+def get_download_cache_size(data_root: Path | None = None) -> int:
+    root = Path(data_root).resolve() if data_root is not None else get_data_root()
+    total = 0
+    bases = [root / "downloads"]
+    if data_root is None:
+        bases.append(PROJECT / ".downloads")
+    for base in bases:
         pkg_dir = base / "安装包"
         if pkg_dir.is_dir():
-            for f in pkg_dir.rglob("*"):
-                if f.is_file():
-                    freed += f.stat().st_size
+            total += _dir_size(pkg_dir)
+    return total
+
+
+def compute_storage_usage(data_root: Path | None = None) -> dict:
+    """Compute actual disk usage for runtime, each model, and download cache."""
+    root = Path(data_root).resolve() if data_root is not None else get_data_root()
+    st = get_resource_status(data_root=data_root)
+    rt_bytes = _dir_size(root / "runtime")
+    model_sizes = {}
+    for mid in MODEL_ORDER:
+        m = st["models"][mid]
+        model_sizes[mid] = _dir_size(m["dir"]) if m["installed"] else 0
+    cache_bytes = get_download_cache_size(data_root=data_root)
+    return {
+        "runtime_bytes": rt_bytes,
+        "model_bytes": model_sizes,
+        "models_total_bytes": sum(model_sizes.values()),
+        "cache_bytes": cache_bytes,
+    }
+
+
+def clean_download_cache(data_root: Path | None = None) -> int:
+    """Remove redundant wheel/installer archives after offline setup is verified."""
+    st = get_resource_status(data_root=data_root)
+    if not (st["runtime_ready"] and st["installed_count"] >= 1):
+        raise RuntimeError("请先确保共享运行环境与至少一个语音模型已就绪，再清理下载缓存。")
+    root = Path(data_root).resolve() if data_root is not None else get_data_root()
+    freed = 0
+    bases = [root / "downloads"]
+    if data_root is None:
+        bases.append(PROJECT / ".downloads")
+    for base in bases:
+        pkg_dir = base / "安装包"
+        if pkg_dir.is_dir():
+            freed += _dir_size(pkg_dir)
             shutil.rmtree(pkg_dir, ignore_errors=True)
     return freed
 
 
+def _is_reparse_point(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        st = os.lstat(path)
+        return bool(getattr(st, "st_file_attributes", 0) & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+    except OSError:
+        return False
+
+
+def delete_model(
+    model_id: str,
+    *,
+    active_model_id: str | None = None,
+    model_running: bool = False,
+    data_root: Path | None = None,
+) -> tuple[int, str]:
+    """Safely delete a single managed model directory, or unlink an external legacy reference."""
+    spec = get_model(model_id)
+    if model_running and active_model_id == spec.model_id:
+        raise RuntimeError(f"{spec.name} 正在运行中，请先切换到其他模型或关闭模型后再删除。")
+
+    root = Path(data_root).resolve() if data_root is not None else get_data_root()
+    expected_dir = (root / "models" / spec.dir_name).resolve()
+    actual_dir = model_directory(spec.model_id, data_root=data_root)
+
+    if not str(actual_dir).strip() or "\0" in str(actual_dir):
+        raise RuntimeError("模型路径无效，已拒绝删除。")
+
+    if _is_reparse_point(actual_dir) or _is_reparse_point(root / "models"):
+        raise RuntimeError("检测到符号链接或目录联接，为保护数据安全已拒绝递归删除。")
+
+    try:
+        resolved_actual = actual_dir.resolve()
+    except OSError as exc:
+        raise RuntimeError(f"无法解析模型路径：{exc}") from exc
+
+    # External / legacy unmanaged directory: unlink reference only, never delete user files!
+    if resolved_actual != expected_dir:
+        cfg_path = root / "config" / "install.json"
+        if cfg_path.is_file():
+            try:
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+                if isinstance(cfg, dict):
+                    models_map = cfg.get("models")
+                    if isinstance(models_map, dict) and spec.model_id in models_map:
+                        del models_map[spec.model_id]
+                    if spec.model_id == DEFAULT_MODEL_ID and cfg.get("model_path"):
+                        del cfg["model_path"]
+                    write_json(cfg_path, cfg)
+            except (OSError, ValueError, TypeError):
+                pass
+        return 0, f"已解除外部复用目录的引用（未删除原始目录：{resolved_actual}）。"
+
+    if not expected_dir.is_dir():
+        return 0, f"{spec.name} 未安装在当前数据目录。"
+
+    # Extra guard: ensure target is strictly inside root/models and not root itself
+    models_parent = (root / "models").resolve()
+    if expected_dir.parent != models_parent or expected_dir == root or expected_dir == models_parent:
+        raise RuntimeError("模型目录超出受控范围，已拒绝删除。")
+
+    freed = _dir_size(expected_dir)
+    shutil.rmtree(expected_dir)
+
+    # Also clean staged download folder for this model if present
+    dl_model_dir = root / "downloads" / "模型" / spec.dir_name
+    if dl_model_dir.is_dir() and not _is_reparse_point(dl_model_dir):
+        freed += _dir_size(dl_model_dir)
+        shutil.rmtree(dl_model_dir, ignore_errors=True)
+
+    # Update install.json reference
+    cfg_path = root / "config" / "install.json"
+    if cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+            if isinstance(cfg, dict):
+                models_map = cfg.get("models")
+                if isinstance(models_map, dict) and spec.model_id in models_map:
+                    del models_map[spec.model_id]
+                if spec.model_id == DEFAULT_MODEL_ID and cfg.get("model_path") == str(expected_dir):
+                    del cfg["model_path"]
+                write_json(cfg_path, cfg)
+        except (OSError, ValueError, TypeError):
+            pass
+
+    return freed, f"已删除 {spec.name}，释放 {format_size(freed)}。"
+
+
 class ResourcePreparer:
-    """Background orchestrator: download -> SHA-256 verify -> private Python 3.12
-    install -> isolated venv -> offline hash-verified wheel install -> GPU check
-    -> unified install.json commit.
+    """Background orchestrator supporting:
+    - mode="full": shared runtime + target model
+    - mode="runtime_only": shared runtime only
+    - mode="model_only": target model only (with safe sibling-file SHA-256 reuse)
     """
 
-    def __init__(self, emit, cancel: threading.Event | None = None, *, source_key: str = "cn_aliyun",
-                 data_root: Path | None = None, runner=None):
+    def __init__(
+        self,
+        emit,
+        cancel: threading.Event | None = None,
+        *,
+        source_key: str = "cn_aliyun",
+        data_root: Path | None = None,
+        model_id: str | None = None,
+        mode: str = "full",
+        runner=None,
+    ):
         self.emit = emit
         self.cancel = cancel or threading.Event()
         self.source_key = source_key if source_key in SOURCE_PROFILES else "cn_aliyun"
         self.data_root = Path(data_root).resolve() if data_root else get_data_root()
+        self.spec = get_model(model_id)
+        if mode not in {"full", "runtime_only", "model_only"}:
+            raise ValueError(f"Unsupported prepare mode: {mode}")
+        self.mode = mode
         self._runner = runner or self._run_subprocess
 
     @staticmethod
@@ -281,7 +630,6 @@ class ResourcePreparer:
 
     def _run_subprocess(self, cmd: list[str], *, timeout: int = 1800) -> subprocess.CompletedProcess:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        # Use DEVNULL for stdout/stderr to guarantee zero pipe-buffer deadlock on verbose pip installs.
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
@@ -373,36 +721,93 @@ class ResourcePreparer:
             raise RuntimeError("GPU / CUDA / BF16 运行验证未通过，请检查 NVIDIA 显卡驱动。")
         return env_py
 
+    def _reuse_sibling_model_files(self, downloads_root: Path, model_manifest: dict) -> int:
+        """Safely copy SHA-256 identical files from already-installed sibling models into downloads_root."""
+        prefix = f"{self.spec.dir_name}/"
+        reused = 0
+        for item in model_manifest.get("files", []):
+            if self.cancel.is_set():
+                raise InterruptedError("已暂停。")
+            dst = downloads_root / Path(item["path"])
+            sz = int(item["size"])
+            sha = item["sha256"].lower()
+            if dst.is_file() and dst.stat().st_size == sz:
+                continue
+            rel = item["path"].split(prefix, 1)[1]
+            cand = _find_reusable_model_file(self.spec.model_id, rel, sz, sha, data_root=self.data_root)
+            if cand is not None:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(cand, dst)
+                reused += sz
+        return reused
+
     def _stage_model(self, downloads_root: Path) -> Path:
-        dst_model = self.data_root / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
-        if (dst_model / "config.json").is_file() and (dst_model / "model.safetensors").is_file():
+        dst_model = self.data_root / "models" / self.spec.dir_name
+        src_model = downloads_root / "模型" / self.spec.dir_name
+        if src_model.is_dir() and (src_model / "config.json").is_file():
+            self.emit("res_status", f"正在整理 {self.spec.name} 至统一数据目录…")
+            dst_model.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src_model, dst_model, dirs_exist_ok=True)
             return dst_model
-        src_model = downloads_root / "模型" / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
-        if not (src_model / "config.json").is_file():
-            raise RuntimeError("未找到已下载的 Qwen3-TTS 模型文件。")
-        self.emit("res_status", "正在整理模型至统一数据目录…")
-        dst_model.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(src_model, dst_model, dirs_exist_ok=True)
-        return dst_model
+        if _is_model_dir_complete(dst_model):
+            return dst_model
+        raise RuntimeError(f"未找到已下载的 {self.spec.name} 模型文件。")
+
+    def _update_install_json(self, *, env_py: Path | None = None, model_dir: Path | None = None) -> None:
+        cfg_path = self.data_root / "config" / "install.json"
+        existing = {}
+        if cfg_path.is_file():
+            try:
+                loaded = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+                if isinstance(loaded, dict):
+                    existing = loaded
+            except (OSError, ValueError, TypeError):
+                pass
+        if env_py is not None:
+            existing["runtime_python"] = str(env_py)
+        if model_dir is not None:
+            models_map = existing.get("models")
+            if not isinstance(models_map, dict):
+                models_map = {}
+            models_map[self.spec.model_id] = str(model_dir)
+            existing["models"] = models_map
+            if self.spec.model_id == DEFAULT_MODEL_ID or "model_path" not in existing:
+                existing["model_path"] = str(model_dir)
+        write_json(cfg_path, existing)
 
     def run(self) -> None:
-        st = get_resource_status(self.data_root)
-        if st["ready"]:
-            self.emit("res_status", "正在校验已有 Qwen3-TTS 模型完整性…")
-            ok, msg = verify_model_integrity(cancel=self.cancel)
+        st = get_resource_status(self.data_root, model_id=self.spec.model_id)
+        need_runtime = self.mode in {"full", "runtime_only"} and not st["runtime_ready"]
+        need_model = self.mode in {"full", "model_only"}
+
+        if self.mode == "full" and st["ready"]:
+            self.emit("res_status", f"正在校验已有 {self.spec.name} 模型完整性…")
+            ok, msg = verify_model_integrity(cancel=self.cancel, model_id=self.spec.model_id, data_root=self.data_root)
             if ok:
                 self.emit("res_done", msg)
                 return
             self.emit("res_status", f"检测到模型文件异常（{msg}），正在自动进入修复流程…")
+        elif self.mode == "model_only" and st["models"][self.spec.model_id]["installed"]:
+            self.emit("res_status", f"正在校验已有 {self.spec.name} 模型完整性…")
+            ok, msg = verify_model_integrity(cancel=self.cancel, model_id=self.spec.model_id, data_root=self.data_root)
+            if ok:
+                self.emit("res_done", msg)
+                return
+            self.emit("res_status", f"检测到 {self.spec.name} 文件异常（{msg}），正在修复…")
 
         downloads_root = self.data_root / "downloads"
         downloads_root.mkdir(parents=True, exist_ok=True)
 
-        # Disk space guard (at least 18 GB free when starting from scratch)
+        plan = estimate_install_plan(
+            self.spec.model_id,
+            include_runtime=(self.mode in {"full", "runtime_only"}),
+            data_root=self.data_root,
+        )
         free_bytes = shutil.disk_usage(downloads_root).free
-        if not st["model_ok"] and free_bytes < 18 * 1024**3:
+        if plan["download_bytes"] > 0 and free_bytes < plan["required_free_bytes"]:
             raise RuntimeError(
-                f"磁盘空间不足：首次完整准备与安装建议预留至少 18 GB，当前可用 {format_size(free_bytes)}。"
+                f"磁盘空间不足：本次准备预计需下载 {format_size(plan['download_bytes'])}，"
+                f"建议预留至少 {format_size(plan['required_free_bytes'])}，当前可用 {format_size(free_bytes)}。"
             )
 
         scripts_dir = str(script_path().resolve())
@@ -411,8 +816,20 @@ class ResourcePreparer:
             sys.path.insert(0, scripts_dir)
         import download_tts as dt
 
-        raw_manifest = dt.load_manifest(script_path("download_manifest.json"))
-        manifest = resolve_manifest_for_source(raw_manifest, self.source_key)
+        combined_files = []
+        rt_manifest = load_runtime_manifest()
+        if need_runtime:
+            combined_files.extend(rt_manifest.get("files", []))
+        if need_model:
+            model_manifest = load_model_manifest(self.spec.model_id)
+            reused = self._reuse_sibling_model_files(downloads_root, model_manifest)
+            if reused > 0:
+                self.emit("res_status", f"已自动复用本地一致的公共模型文件（节省 {format_size(reused)} 下载量）…")
+            combined_files.extend(model_manifest.get("files", []))
+
+        manifest = resolve_manifest_for_source(
+            {"schema": 1, "model": self.spec.repo_id, "files": combined_files}, self.source_key
+        )
 
         def _forward(ev):
             kind = ev.get("kind", "")
@@ -427,18 +844,27 @@ class ResourcePreparer:
             elif kind == "log":
                 self.emit("res_status", ev.get("text", ""))
 
-        self.emit("res_status", f"使用来源方案：{SOURCE_LABELS[self.source_key]}，正在校验并下载缺失资源…")
-        downloader = dt.Downloader(downloads_root, manifest, _forward, cancel=self.cancel)
-        downloader.run()
+        if manifest["files"]:
+            self.emit("res_status", f"使用来源方案：{SOURCE_LABELS[self.source_key]}，正在校验并下载缺失资源…")
+            downloader = dt.Downloader(downloads_root, manifest, _forward, cancel=self.cancel)
+            downloader.run()
 
-        # Post-download automated installation pipeline
-        base_py = self._ensure_private_python(downloads_root, manifest)
-        env_py = self._ensure_venv_and_deps(base_py, downloads_root)
-        model_dir = self._stage_model(downloads_root)
+        env_py = st["runtime_python"]
+        if self.mode in {"full", "runtime_only"}:
+            base_py = self._ensure_private_python(downloads_root, rt_manifest)
+            env_py = self._ensure_venv_and_deps(base_py, downloads_root)
+            self._update_install_json(env_py=env_py)
 
-        from settings import write_json
-        write_json(self.data_root / "config" / "install.json", {
-            "model_path": str(model_dir),
-            "runtime_python": str(env_py),
-        })
-        self.emit("res_done", "私有 Python、离线推理依赖与 Qwen3-TTS 模型已全部安装并验证通过，正在加载声音…")
+        if need_model:
+            model_dir = self._stage_model(downloads_root)
+            self._update_install_json(env_py=env_py, model_dir=model_dir)
+            ok, msg = verify_model_integrity(cancel=self.cancel, model_id=self.spec.model_id, data_root=self.data_root)
+            if not ok:
+                raise RuntimeError(f"{self.spec.name} 安装后校验未通过：{msg}")
+
+        if self.mode == "runtime_only":
+            self.emit("res_done", "共享离线运行环境已安装并验证通过。")
+        elif self.mode == "model_only":
+            self.emit("res_done", f"{self.spec.name} 模型已下载并校验通过。")
+        else:
+            self.emit("res_done", f"私有 Python、离线推理依赖与 {self.spec.name} 模型已全部安装并验证通过，正在加载声音…")

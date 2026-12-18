@@ -309,7 +309,7 @@ class WorkflowTests(unittest.TestCase):
         app.reader.probe = Mock(return_value=9)
         app.events.put(("estimate_prepared", (token, analysis, sample, "serena", "", 1.0)))
         app.poll()
-        self.assertEqual(app.estimate_job[2], ("serena", "", 1.0, hashlib.sha256(sample.text.encode()).digest()))
+        self.assertEqual(app.estimate_job[2], ("customvoice_1_7b", "serena", "", 1.0, hashlib.sha256(sample.text.encode()).digest()))
 
     def test_event_burst_yields_to_gui(self):
         app = self.app()

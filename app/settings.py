@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 from hotkeys import DEFAULT_HOTKEYS, validate_bindings
+from model_registry import DEFAULT_MODEL_ID, get_model, is_valid_model_id
 from ui_themes import PALETTE_LABELS
 from symbol_filter import DEFAULT_IGNORED_SYMBOLS
 
@@ -107,18 +108,26 @@ def _legacy_search_roots() -> list[Path]:
     return roots
 
 
-def model_directory() -> Path:
-    root = get_data_root()
+def model_directory(model_id: str | None = None, *, data_root: Path | None = None) -> Path:
+    spec = get_model(model_id)
+    root = Path(data_root).resolve() if data_root is not None else get_data_root()
     # 1. Unified data root
-    unified = root / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+    unified = root / "models" / spec.dir_name
     if (unified / "config.json").is_file():
+        return unified
+    if data_root is not None:
         return unified
     # 2. Check install.json in unified config or legacy .local
     for cfg in (root / "config" / "install.json", LOCAL / "install.json"):
         if cfg.is_file():
             try:
                 data = json.loads(cfg.read_text(encoding="utf-8-sig"))
-                if data.get("model_path"):
+                models_map = data.get("models")
+                if isinstance(models_map, dict) and models_map.get(spec.model_id):
+                    cand = resolve_install_path(models_map[spec.model_id], project=cfg.parent.parent)
+                    if (cand / "config.json").is_file():
+                        return cand
+                if spec.model_id == DEFAULT_MODEL_ID and data.get("model_path"):
                     cand = resolve_install_path(data["model_path"], project=cfg.parent.parent)
                     if (cand / "config.json").is_file():
                         return cand
@@ -127,9 +136,9 @@ def model_directory() -> Path:
     # 3. Auto-reuse existing legacy .downloads model
     for base in _legacy_search_roots():
         for rel in (
-            Path("models") / "Qwen3-TTS-12Hz-1.7B-CustomVoice",
-            Path(".downloads") / "模型" / "Qwen3-TTS-12Hz-1.7B-CustomVoice",
-            Path("downloads") / "模型" / "Qwen3-TTS-12Hz-1.7B-CustomVoice",
+            Path("models") / spec.dir_name,
+            Path(".downloads") / "模型" / spec.dir_name,
+            Path("downloads") / "模型" / spec.dir_name,
         ):
             cand = base / rel
             if (cand / "config.json").is_file():
@@ -179,11 +188,14 @@ class Preferences:
     symbol_filter_enabled: bool = False
     ignored_symbols: str = DEFAULT_IGNORED_SYMBOLS
     model_enabled: bool = True
+    model_id: str = DEFAULT_MODEL_ID
     download_source: str = "cn_aliyun"
 
     def validate(self):
         if not isinstance(self.model_enabled, bool):
             raise ValueError("语音模型开关无效。")
+        if not is_valid_model_id(self.model_id):
+            raise ValueError("请选择有效的语音模型。")
         if self.voice not in {"serena", "vivian", "uncle_fu", "dylan", "eric", "ryan", "aiden", "ono_anna", "sohee"}:
             raise ValueError("请选择有效的声音。")
         if not isinstance(self.theme, str) or self.theme not in {"light", "dark", "system"}:
@@ -224,13 +236,20 @@ class Preferences:
     def _from_dict(cls, data: dict):
         if not isinstance(data, dict):
             raise ValueError("Invalid settings object")
-        filtered = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        known = set(cls.__dataclass_fields__)
+        filtered = {k: v for k, v in data.items() if k in known}
+        extra = {k: v for k, v in data.items() if k not in known}
         # Backwards compatibility with v0.9.1 theme-only settings
         if "theme" in filtered and "follow_system" not in filtered:
             filtered["follow_system"] = filtered["theme"] == "system"
             if filtered["theme"] in {"light", "dark"}:
                 filtered["manual_appearance"] = filtered["theme"]
-        return cls(**filtered).validate()
+        # Backwards compatibility: missing or empty model_id defaults to 1.7B
+        if not filtered.get("model_id"):
+            filtered["model_id"] = DEFAULT_MODEL_ID
+        prefs = cls(**filtered).validate()
+        prefs._extra_fields = extra
+        return prefs
 
     @classmethod
     def load(cls, path=None):
@@ -264,4 +283,16 @@ class Preferences:
     def save(self, path=None):
         self.theme = self.effective_appearance()
         self.validate()
-        write_json(path or (USER_SETTINGS / "settings.json"), asdict(self))
+        target = path or (USER_SETTINGS / "settings.json")
+        if target.is_file():
+            backup = target.with_name(target.stem + ".v1.bak.json")
+            if not backup.exists():
+                try:
+                    raw = json.loads(target.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict) and "model_id" not in raw:
+                        write_json(backup, raw)
+                except (OSError, ValueError, TypeError):
+                    pass
+        payload = dict(getattr(self, "_extra_fields", {}) or {})
+        payload.update(asdict(self))
+        write_json(target, payload)

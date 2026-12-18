@@ -12,6 +12,7 @@ from version import VERSION
 from ui_tooltip import Tooltip
 from ui_artwork import icon
 from ui_themes import ThemeColor, get_palette, PALETTES, PALETTE_LABELS, PALETTE_CHOICES
+from model_registry import list_models
 import resource_manager
 
 BG, PANEL, INK, MUTED, ACCENT, HOVER, BORDER, SIDEBAR, SELECTED, FIELD, CONTROL, \
@@ -299,7 +300,7 @@ class ReaderUI:
         self.update_navigation((previous, name))
         self.title.configure(text={"朗读": "文字朗读", "快捷键": "键盘快捷键", "模型与资源": "模型与资源", "设置": "偏好设置"}[name])
         self.subtitle.configure(text={"朗读": "让文字，自然地成为声音。", "快捷键": "一个按键，随时开始倾听。",
-                                      "模型与资源": "内置下载源、离线环境与旧版资源复用管理。",
+                                      "模型与资源": "管理离线运行环境、语音模型与本地资源。",
                                       "设置": "把聆笺调成你喜欢的样子。"}[name])
         if name != "朗读":
             self.hint_label.grid(row=2)
@@ -493,7 +494,22 @@ class ReaderUI:
         self.voice_controls.grid_columnconfigure(0, weight=1)
         voice = self.themed(ctk.CTkFrame, self.voice_controls, fg_color="transparent")
         voice.grid(row=0, column=0, sticky="ew", padx=(12, 14), pady=9)
-        self.label(voice, "声音", 11, color=MUTED, height=17).pack(anchor="w", pady=(0, 3))
+        v_head = self.themed(ctk.CTkFrame, voice, fg_color="transparent")
+        v_head.pack(fill="x", pady=(0, 3))
+        self.label(v_head, "声音", 11, color=MUTED, height=17).pack(side="left")
+        app.model_badge = self.label(v_head, textvariable=app.active_model_short, size=10, bold=True, color=ACCENT)
+        app.model_badge.pack(side="right")
+        app.model_badge.bind("<Button-1>", lambda _e: self.show_page("模型与资源"))
+        app.model_quick_menu = self.themed(
+            ctk.CTkOptionMenu, v_head, variable=app.active_model_short,
+            values=[m.short_label for m in list_models()],
+            command=app.quick_switch_model, width=110, height=20, corner_radius=7,
+            fg_color=PANEL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER,
+            text_color=ACCENT, text_color_disabled=DISABLED,
+            dropdown_fg_color=PANEL, dropdown_text_color=INK, dropdown_hover_color=SELECTED,
+            font=self.font(10, True), dropdown_font=self.font(11),
+        )
+        # Shown only when >= 2 models are installed; otherwise model_badge is shown.
         app.voice_menu = self.themed(ctk.CTkOptionMenu, voice, variable=app.voice, values=list(VOICES), width=184, height=30, corner_radius=10,
             fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER, text_color=INK,
             text_color_disabled=DISABLED, dropdown_fg_color=PANEL, dropdown_text_color=INK, dropdown_hover_color=SELECTED,
@@ -562,51 +578,124 @@ class ReaderUI:
         panel.grid(row=0, column=0, sticky="nsew")
         panel.grid_columnconfigure(0, weight=1)
 
-        status_card = self.card(panel)
-        status_card.grid(row=0, column=0, sticky="ew", pady=(0, 14))
-        self.label(status_card, "本地模型与推理环境", 14, True).pack(anchor="w", padx=18, pady=(16, 4))
-        self.label(status_card, "引擎：Qwen3-TTS-12Hz-1.7B-CustomVoice（faster-qwen3-tts 0.5.4 · 24 kHz 原版体验）",
-                   11, color=MUTED, wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(0, 6))
-        self.label(status_card, textvariable=app.res_summary, size=12, bold=True, color=INK,
-                   wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(2, 2))
-        self.label(status_card, textvariable=app.res_gpu_info, size=11, color=MUTED,
-                   wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
-        app.res_progress = self.themed(ctk.CTkProgressBar, status_card, height=6, fg_color=TRACK, progress_color=ACCENT)
-        app.res_progress.set(0)
-        app.res_progress.pack(fill="x", padx=18, pady=(0, 6))
-        self.label(status_card, textvariable=app.res_detail, size=11, color=MUTED,
-                   wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(0, 12))
-        btn_row = self.themed(ctk.CTkFrame, status_card, fg_color="transparent")
-        btn_row.pack(anchor="w", padx=18, pady=(0, 16))
-        app.res_prepare_btn = self.button(btn_row, "一键准备 / 校验资源", app.start_prepare_resources, role="primary", width=156, height=34)
-        app.res_prepare_btn.pack(side="left")
-        app.res_pause_btn = self.button(btn_row, "暂停下载", app.pause_prepare_resources, width=96, height=34)
-        app.res_pause_btn.pack(side="left", padx=(8, 0))
-        app.res_pause_btn.configure(state="disabled")
-        self.button(btn_row, "重新检测", app.refresh_resource_status, role="quiet", width=86, height=34).pack(side="left", padx=(8, 0))
-        self.button(btn_row, "清理下载缓存", app.clean_cache_action, role="quiet", width=110, height=34).pack(side="left", padx=(8, 0))
+        # --- Module 1: Shared Runtime Environment ---
+        rt_card = self.card(panel)
+        rt_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        rt_top = self.themed(ctk.CTkFrame, rt_card, fg_color="transparent")
+        rt_top.pack(fill="x", padx=18, pady=(14, 4))
+        self.label(rt_top, "运行环境", 14, True).pack(side="left")
+        app.rt_badge = self.label(rt_top, textvariable=app.rt_badge_var, size=11, bold=True, color=ACCENT,
+                                  fg_color=SELECTED, corner_radius=8, padx=10, pady=2)
+        app.rt_badge.pack(side="right")
+        self.label(rt_card, textvariable=app.res_summary, size=12, color=INK,
+                   wraplength=560, justify="left").pack(anchor="w", padx=18, pady=(2, 2))
+        self.label(rt_card, textvariable=app.res_gpu_info, size=11, color=MUTED,
+                   wraplength=560, justify="left").pack(anchor="w", padx=18, pady=(0, 8))
 
-        source_card = self.card(panel)
-        source_card.grid(row=1, column=0, sticky="ew", pady=(0, 14))
-        self.label(source_card, "下载来源方案（3 套官方源 + 3 套国内镜像）", 14, True).pack(anchor="w", padx=18, pady=(16, 6))
-        app.source_menu = self.themed(ctk.CTkOptionMenu, source_card, variable=app.download_source_label,
-            values=list(resource_manager.SOURCE_CHOICES), command=app.change_download_source, width=280, height=34,
+        # Active task progress bar (hidden when idle)
+        app.res_task_frame = self.themed(ctk.CTkFrame, rt_card, fg_color="transparent")
+        app.res_progress = self.themed(ctk.CTkProgressBar, app.res_task_frame, height=6, fg_color=TRACK, progress_color=ACCENT)
+        app.res_progress.set(0)
+        app.res_progress.pack(fill="x", pady=(0, 4))
+        self.label(app.res_task_frame, textvariable=app.res_detail, size=11, color=MUTED,
+                   wraplength=560, justify="left").pack(anchor="w")
+
+        rt_btns = self.themed(ctk.CTkFrame, rt_card, fg_color="transparent")
+        rt_btns.pack(anchor="w", padx=18, pady=(2, 12))
+        app.res_prepare_btn = self.button(rt_btns, "检查与修复", app.start_prepare_runtime, role="quiet", width=116, height=32)
+        app.res_prepare_btn.pack(side="left")
+        app.res_pause_btn = self.button(rt_btns, "暂停", app.pause_prepare_resources, width=72, height=32)
+        # Packed only while a prepare/download/verify task is active.
+        self.button(rt_btns, "重新检测", app.refresh_resource_status, role="quiet", width=82, height=32).pack(side="left", padx=(8, 0))
+        app.rt_details_btn = self.button(rt_btns, "详细信息", app.toggle_runtime_details, role="quiet", width=82, height=32)
+        app.rt_details_btn.pack(side="left", padx=(8, 0))
+
+        app.rt_details_frame = self.themed(ctk.CTkFrame, rt_card, fg_color=FIELD, corner_radius=10,
+                                           border_width=1, border_color=BORDER)
+        self.label(app.rt_details_frame, textvariable=app.rt_details_var, size=11, color=MUTED,
+                   wraplength=540, justify="left").pack(anchor="w", padx=12, pady=10)
+
+        # --- Module 2: Voice Models ---
+        models_header = self.themed(ctk.CTkFrame, panel, fg_color="transparent")
+        models_header.grid(row=1, column=0, sticky="ew", pady=(2, 6))
+        self.label(models_header, "语音模型", 14, True).pack(side="left", padx=(2, 0))
+        self.label(models_header, textvariable=app.models_count_var, size=11, color=MUTED).pack(side="right", padx=(0, 2))
+
+        app.model_cards = {}
+        for idx, spec in enumerate(list_models()):
+            mcard = self.card(panel)
+            mcard.grid(row=2 + idx, column=0, sticky="ew", pady=(0, 10))
+            top = self.themed(ctk.CTkFrame, mcard, fg_color="transparent")
+            top.pack(fill="x", padx=18, pady=(14, 4))
+            self.label(top, spec.name, 14, True).pack(side="left")
+            for tag in spec.tags:
+                self.label(top, tag, 10, bold=True, color=MUTED, fg_color=CONTROL,
+                           corner_radius=6, padx=7, pady=1).pack(side="left", padx=(6, 0))
+            status_var = app.model_status_vars[spec.model_id]
+            status_lbl = self.label(top, textvariable=status_var, size=11, bold=True, color=ACCENT,
+                                    fg_color=SELECTED, corner_radius=8, padx=9, pady=2)
+            status_lbl.pack(side="right")
+
+            self.label(mcard, spec.feature_summary, 11, color=INK,
+                       wraplength=560, justify="left").pack(anchor="w", padx=18, pady=(2, 1))
+            self.label(mcard, spec.description, 11, color=MUTED,
+                       wraplength=560, justify="left").pack(anchor="w", padx=18, pady=(0, 4))
+
+            bottom = self.themed(ctk.CTkFrame, mcard, fg_color="transparent")
+            bottom.pack(fill="x", padx=18, pady=(2, 14))
+            size_var = app.model_size_vars[spec.model_id]
+            self.label(bottom, textvariable=size_var, size=11, color=MUTED).pack(side="left")
+
+            actions = self.themed(ctk.CTkFrame, bottom, fg_color="transparent")
+            actions.pack(side="right")
+            primary_btn = self.button(
+                actions, "下载模型", lambda mid=spec.model_id: app.model_primary_action(mid),
+                role="primary", width=102, height=30,
+            )
+            primary_btn.pack(side="left")
+            more_btn = self.button(
+                actions, "更多 ⋯", lambda mid=spec.model_id: app.show_model_more_menu(mid),
+                role="quiet", width=74, height=30,
+            )
+            more_btn.pack(side="left", padx=(6, 0))
+            app.model_cards[spec.model_id] = {
+                "card": mcard,
+                "status_lbl": status_lbl,
+                "primary_btn": primary_btn,
+                "more_btn": more_btn,
+            }
+
+        # --- Module 3: Download & Storage ---
+        storage_card = self.card(panel)
+        storage_card.grid(row=4, column=0, sticky="ew", pady=(2, 14))
+        self.label(storage_card, "下载与存储", 14, True).pack(anchor="w", padx=18, pady=(14, 8))
+
+        src_row = self.themed(ctk.CTkFrame, storage_card, fg_color="transparent")
+        src_row.pack(fill="x", padx=18, pady=(0, 4))
+        self.label(src_row, "下载来源", 12, color=MUTED, width=68).pack(side="left")
+        app.source_menu = self.themed(ctk.CTkOptionMenu, src_row, variable=app.download_source_label,
+            values=list(resource_manager.SOURCE_CHOICES), command=app.change_download_source, width=260, height=32,
             corner_radius=10, fg_color=CONTROL, button_color=CONTROL_BUTTON, button_hover_color=CONTROL_HOVER,
             text_color=INK, dropdown_fg_color=PANEL, dropdown_text_color=INK, dropdown_hover_color=SELECTED,
             font=self.font(12), dropdown_font=self.font(12))
-        app.source_menu.pack(anchor="w", padx=18, pady=(0, 8))
-        self.label(source_card, textvariable=app.download_source_desc, size=11, color=MUTED,
-                   wraplength=540, justify="left").pack(anchor="w", padx=18, pady=(0, 16))
+        app.source_menu.pack(side="left")
+        self.label(storage_card, textvariable=app.download_source_desc, size=11, color=MUTED,
+                   wraplength=540, justify="left").pack(anchor="w", padx=(86, 18), pady=(0, 10))
 
-        dir_card = self.card(panel)
-        dir_card.grid(row=2, column=0, sticky="ew", pady=(0, 14))
-        self.label(dir_card, "统一用户数据目录（EXE 与 Python 版共用）", 14, True).pack(anchor="w", padx=18, pady=(16, 6))
-        drow = self.themed(ctk.CTkFrame, dir_card, fg_color="transparent")
-        drow.pack(fill="x", padx=18, pady=(0, 16))
-        self.themed(ctk.CTkEntry, drow, textvariable=app.data_root_var, state="readonly", height=36, font=self.font(12),
+        dir_row = self.themed(ctk.CTkFrame, storage_card, fg_color="transparent")
+        dir_row.pack(fill="x", padx=18, pady=(0, 10))
+        self.label(dir_row, "数据目录", 12, color=MUTED, width=68).pack(side="left")
+        self.themed(ctk.CTkEntry, dir_row, textvariable=app.data_root_var, state="readonly", height=32, font=self.font(11),
                     fg_color=FIELD, border_color=BORDER, text_color=INK, corner_radius=10).pack(side="left", fill="x", expand=True)
-        self.button(drow, "更改目录", app.choose_data_root, width=96, height=36).pack(side="right", padx=(8, 0))
-        self.button(drow, "打开目录", app.open_data_root, role="quiet", width=88, height=36).pack(side="right", padx=(8, 0))
+        self.button(dir_row, "更改目录", app.choose_data_root, width=84, height=32).pack(side="right", padx=(6, 0))
+        self.button(dir_row, "打开目录", app.open_data_root, role="quiet", width=80, height=32).pack(side="right", padx=(6, 0))
+
+        usage_row = self.themed(ctk.CTkFrame, storage_card, fg_color="transparent")
+        usage_row.pack(fill="x", padx=18, pady=(0, 14))
+        self.label(usage_row, "资源占用", 12, color=MUTED, width=68).pack(side="left")
+        self.label(usage_row, textvariable=app.storage_usage_var, size=11, color=INK,
+                   wraplength=360, justify="left").pack(side="left", fill="x", expand=True)
+        self.button(usage_row, "清理下载缓存", app.clean_cache_action, role="quiet", width=104, height=30).pack(side="right")
 
     def build_settings(self, parent):
         app = self.app
@@ -667,13 +756,15 @@ class ReaderUI:
         style = self.card(panel)
         style.grid(row=1, column=0, sticky="ew", pady=(0, 14))
         self.label(style, "朗读语气", 14, True).pack(anchor="w", padx=18, pady=(16, 5))
-        self.label(style, "描述节奏与情绪，保存后在下次朗读生效。", 11, color=MUTED).pack(anchor="w", padx=18, pady=(0, 10))
+        app.style_hint_label = self.label(style, "描述节奏与情绪，保存后在下次朗读生效。", 11, color=MUTED, wraplength=520, justify="left")
+        app.style_hint_label.pack(anchor="w", padx=18, pady=(0, 10))
         app.style_box = self.themed(ctk.CTkTextbox, style, height=78, fg_color=FIELD, text_color=INK, border_width=1,
                                       border_color=BORDER, font=self.font(), wrap="word", corner_radius=12,
                                       scrollbar_button_color=SCROLLBAR, scrollbar_button_hover_color=SCROLLBAR_HOVER)
         app.style_box.pack(fill="x", padx=18)
         app.style_box.insert("1.0", app.preferences.style)
-        self.button(style, "保存语气", app.save_style, width=104, height=34).pack(anchor="w", padx=18, pady=13)
+        app.style_save_btn = self.button(style, "保存语气", app.save_style, width=104, height=34)
+        app.style_save_btn.pack(anchor="w", padx=18, pady=13)
         symbols = self.card(panel)
         symbols.grid(row=2, column=0, sticky="ew", pady=(0, 14))
         self.label(symbols, "符号屏蔽", 14, True).pack(anchor="w", padx=18, pady=(16, 8))

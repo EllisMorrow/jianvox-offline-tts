@@ -20,6 +20,7 @@ import startup
 import resource_manager
 from hotkeys import ACTION_NAMES, DEFAULT_HOTKEYS, validate_bindings
 from reader_core import Reader, VOICES, split_text
+from model_registry import DEFAULT_MODEL_ID, MODEL_ORDER, get_model, list_models
 from export_estimate import analyze_text, select_export_sample, Calibration, estimate_export
 from reader_ui import ReaderUI
 from ui_themes import get_palette, PALETTE_LABELS, PALETTE_CHOICES
@@ -93,11 +94,22 @@ class App:
         self.download_source_desc = tk.StringVar(
             value=resource_manager.SOURCE_PROFILES.get(self.preferences.download_source, resource_manager.SOURCE_PROFILES["cn_aliyun"])["desc"]
         )
-        self.res_summary = tk.StringVar(value="正在检测本地模型与推理环境…")
+        self.res_summary = tk.StringVar(value="正在检测本地运行环境…")
         self.res_gpu_info = tk.StringVar(value="正在检测本机 NVIDIA 显卡…")
         self.res_detail = tk.StringVar(value="")
+        self.rt_badge_var = tk.StringVar(value="检测中")
+        self.rt_details_var = tk.StringVar(value="正在读取运行环境详细信息…")
+        self.rt_details_visible = False
+        self.models_count_var = tk.StringVar(value=f"已安装 0 / {len(MODEL_ORDER)}")
+        self.model_status_vars = {mid: tk.StringVar(value="检测中") for mid in MODEL_ORDER}
+        self.model_size_vars = {mid: tk.StringVar(value="") for mid in MODEL_ORDER}
+        self.storage_usage_var = tk.StringVar(value="正在统计本地资源占用…")
+        self.active_model_short = tk.StringVar(value=get_model(self.preferences.model_id).short_label)
         self.res_preparing = False
+        self.res_active_target = None  # ("runtime" | model_id)
         self.res_cancel = None
+        self._gpu_ok = None
+        self._last_storage_usage = None
         self.export_to_clipboard = False
         self.export_clipboard_path = None
         self.export_clipboard_sequence = None
@@ -115,16 +127,32 @@ class App:
         self.build()
         self.sync_labels()
         self.sync_quick_theme_button()
+        self.sync_model_capabilities_ui()
         self.refresh_resource_status()
         threading.Thread(target=self._detect_gpu_async, daemon=True, name="gpu-detect").start()
         if demo:
             self.text.insert("1.0", "让文字，自然地成为声音。\n\n选中一段文字，按下快捷键，即可开始离线朗读。\n\n你也可以将文章粘贴在这里，选择喜欢的声音，调整语速，然后导出为 MP3。所有示例内容仅用于展示界面。")
             self.update_counter()
-        res_st = resource_manager.get_resource_status()
+        res_st = resource_manager.get_resource_status(model_id=self.preferences.model_id)
+        # Local fallback: if configured model is missing/unavailable while another installed model exists,
+        # switch to the available local model without downloading or overriding model_enabled=False.
+        fallback_notice = None
+        if not res_st["model_ok"]:
+            other_installed = [m for m in MODEL_ORDER if m != self.preferences.model_id and res_st["models"][m]["installed"]]
+            if other_installed:
+                fallback_id = other_installed[0]
+                self.preferences.model_id = fallback_id
+                self.sync_model_capabilities_ui()
+                res_st = resource_manager.get_resource_status(model_id=fallback_id)
+                fallback_notice = f"原选用模型不可用，已自动切换至本地已安装的 {get_model(fallback_id).name}。"
         auto_load = self.preferences.model_enabled and res_st["ready"]
         if not preview and self.preferences.model_enabled and not res_st["ready"]:
-            self.status.set("首次使用需要下载模型与运行环境，请打开左侧“模型与资源”一键准备。")
-        self.reader = None if preview else Reader(self.events, model_enabled=auto_load)
+            self.status.set("首次使用需要准备运行环境与语音模型，请打开左侧“模型与资源”一键准备。")
+        elif fallback_notice and not preview:
+            self.status.set(fallback_notice)
+        self.reader = None if preview else Reader(
+            self.events, model_enabled=auto_load, model_id=self.preferences.model_id
+        )
         if self.reader:
             self.reader.audio.set_volume(self.preferences.volume)
         self.root.after(60, self.poll)
@@ -550,32 +578,331 @@ class App:
         self.select_palette_key(palette)
 
     def _detect_gpu_async(self):
-        _, summary = resource_manager.detect_gpu_summary()
-        self.events.put(("res_gpu", summary))
+        ok, summary = resource_manager.detect_gpu_summary()
+        self.events.put(("res_gpu", (ok, summary)))
+
+    def _compute_storage_async(self):
+        try:
+            usage = resource_manager.compute_storage_usage()
+            self.events.put(("res_storage", usage))
+        except Exception:
+            pass
+
+    def toggle_runtime_details(self):
+        self.rt_details_visible = not self.rt_details_visible
+        if self.rt_details_visible:
+            self.rt_details_frame.pack(fill="x", padx=18, pady=(0, 14))
+            self.rt_details_btn.configure(text="收起详情")
+            self.rt_details_var.set("正在读取运行环境详细信息…")
+            def work():
+                info = resource_manager.detect_runtime_details()
+                text = (
+                    f"Python 版本：{info['python_version']}\n"
+                    f"AI 推理引擎：faster-qwen3-tts {info['engine_version']}\n"
+                    f"PyTorch 版本：{info['torch_version']}\n"
+                    f"显卡与驱动：{info['gpu_text']}\n"
+                    f"运行环境路径：{info['runtime_path']}"
+                )
+                self.events.put(("res_rt_details", text))
+            threading.Thread(target=work, daemon=True, name="rt-details").start()
+        else:
+            self.rt_details_frame.pack_forget()
+            self.rt_details_btn.configure(text="详细信息")
+
+    def sync_model_capabilities_ui(self):
+        spec = get_model(self.preferences.model_id)
+        self.active_model_short.set(spec.short_label)
+        if hasattr(self, "style_box") and hasattr(self, "style_hint_label"):
+            if spec.supports_instruct:
+                self.style_box.configure(state="normal")
+                if hasattr(self, "style_save_btn"):
+                    self.style_save_btn.configure(state="normal")
+                self.style_hint_label.configure(text="描述节奏与情绪，保存后在下次朗读生效。")
+            else:
+                self.style_box.configure(state="disabled")
+                if hasattr(self, "style_save_btn"):
+                    self.style_save_btn.configure(state="disabled")
+                self.style_hint_label.configure(text="轻量模型不支持自定义语气描述（已保留原有设置，切回 1.7B 后自动恢复）。")
+
+    def _sync_header_model_switcher(self, st: dict):
+        installed_specs = [s for s in list_models() if st["models"][s.model_id]["installed"]]
+        self.active_model_short.set(get_model(self.preferences.model_id).short_label)
+        if not hasattr(self, "model_quick_menu") or not hasattr(self, "model_badge"):
+            return
+        if len(installed_specs) >= 2:
+            self.model_badge.pack_forget()
+            self.model_quick_menu.configure(values=[s.short_label for s in installed_specs])
+            if not self.model_quick_menu.winfo_ismapped():
+                self.model_quick_menu.pack(side="right")
+        else:
+            self.model_quick_menu.pack_forget()
+            if not self.model_badge.winfo_ismapped():
+                self.model_badge.pack(side="right")
 
     def refresh_resource_status(self):
-        st = resource_manager.get_resource_status()
+        st = resource_manager.get_resource_status(model_id=self.preferences.model_id)
         self.data_root_var.set(str(st["data_root"]))
-        if st["ready"]:
-            reused = "（已自动复用原版完整资源，无需重复下载）" if st["legacy_reused"] else ""
-            self.res_summary.set(f"状态：Python 3.12 私有环境、AI 推理依赖与 Qwen3-TTS 1.7B 模型均已就绪{reused}。")
+        self.models_count_var.set(f"已安装 {st['installed_count']} / {st['total_models']}")
+        self._sync_header_model_switcher(st)
+
+        # Runtime card status
+        if self.res_preparing and self.res_active_target == "runtime":
+            self.rt_badge_var.set("准备中")
+        elif self._gpu_ok is False:
+            self.rt_badge_var.set("设备不兼容")
+            self.res_summary.set("未检测到兼容的 NVIDIA GPU，当前版本仅支持 NVIDIA CUDA 推理。")
+        elif st["runtime_ready"]:
+            self.rt_badge_var.set("已就绪")
+            self.res_summary.set("Python 3.12 · AI 推理引擎（faster-qwen3-tts 0.5.4）· CUDA · 所有兼容模型共用")
             if not self.res_preparing and hasattr(self, "res_prepare_btn"):
-                self.res_prepare_btn.configure(text="校验模型完整性")
-                self.res_progress.set(1.0)
-                self.res_detail.set("本地资源已完整就绪，离线朗读与 MP3 导出无需联网。")
+                self.res_prepare_btn.configure(text="检查与修复")
         else:
-            missing = []
-            if not st["runtime_ok"]:
-                missing.append("Python 3.12 私有环境")
-            if not st["deps_ok"]:
-                missing.append("PyTorch / faster-qwen3-tts 推理依赖")
-            if not st["model_ok"]:
-                missing.append("Qwen3-TTS 1.7B 模型")
-            self.res_summary.set("状态：尚未就绪（缺少 " + "、".join(missing) + "）。")
+            self.rt_badge_var.set("未安装")
+            self.res_summary.set("选择下方任一模型即可自动安装所需运行环境，无需单独配置。")
             if not self.res_preparing and hasattr(self, "res_prepare_btn"):
-                self.res_prepare_btn.configure(text="一键准备全部资源")
-                self.res_progress.set(0.0)
-                self.res_detail.set("可先选择数据目录与下载源方案，再点击“一键准备全部资源”（支持断点续传）。")
+                self.res_prepare_btn.configure(text="单独安装运行环境")
+
+        if not self.res_preparing and hasattr(self, "res_task_frame"):
+            self.res_task_frame.pack_forget()
+            if hasattr(self, "res_pause_btn"):
+                self.res_pause_btn.pack_forget()
+
+        # Model cards
+        active_id = self.preferences.model_id
+        reader = getattr(self, "reader", None)
+        loaded_id = getattr(reader, "loaded_model_id", None) if reader else None
+        switching = bool(getattr(reader, "switching", False)) if reader else False
+        loading = bool(getattr(reader, "loading", False)) if reader else False
+        usage = self._last_storage_usage
+
+        for spec in list_models():
+            mid = spec.model_id
+            m_st = st["models"][mid]
+            installed = m_st["installed"]
+            widgets = getattr(self, "model_cards", {}).get(mid)
+            is_busy_this = self.res_preparing and self.res_active_target == mid
+
+            if is_busy_this:
+                self.model_status_vars[mid].set("下载中…")
+            elif switching and mid == active_id:
+                self.model_status_vars[mid].set("切换中…")
+            elif not installed:
+                self.model_status_vars[mid].set("未安装")
+            elif mid == active_id:
+                if not self.preferences.model_enabled:
+                    self.model_status_vars[mid].set("当前选用")
+                elif loaded_id == mid and reader and reader.ready:
+                    self.model_status_vars[mid].set("使用中")
+                elif loading:
+                    self.model_status_vars[mid].set("加载中…")
+                else:
+                    self.model_status_vars[mid].set("当前选用")
+            else:
+                self.model_status_vars[mid].set("已安装")
+
+            if installed:
+                if usage and mid in usage.get("model_bytes", {}) and usage["model_bytes"][mid] > 0:
+                    reused_tag = " · 复用外部目录" if m_st["legacy_reused"] else ""
+                    self.model_size_vars[mid].set(f"已安装：{resource_manager.format_size(usage['model_bytes'][mid])}{reused_tag}")
+                else:
+                    plan = resource_manager.estimate_install_plan(mid, include_runtime=False)
+                    reused_tag = " · 复用外部目录" if m_st["legacy_reused"] else ""
+                    self.model_size_vars[mid].set(f"已安装：约 {resource_manager.format_size(plan['model_install_bytes'])}{reused_tag}")
+            else:
+                plan = resource_manager.estimate_install_plan(mid, include_runtime=not st["runtime_ready"])
+                if not st["runtime_ready"]:
+                    self.model_size_vars[mid].set(
+                        f"模型 {resource_manager.format_size(plan['model_install_bytes'])} · 首次预计下载 {resource_manager.format_size(plan['download_bytes'])}"
+                    )
+                elif plan["reusable_bytes"] > 0:
+                    self.model_size_vars[mid].set(
+                        f"模型 {resource_manager.format_size(plan['model_install_bytes'])} · 预计增量下载 {resource_manager.format_size(plan['model_download_bytes'])}"
+                    )
+                else:
+                    self.model_size_vars[mid].set(
+                        f"预计下载：{resource_manager.format_size(plan['model_download_bytes'])}"
+                    )
+
+            if widgets:
+                pbtn = widgets["primary_btn"]
+                mbtn = widgets["more_btn"]
+                if self.res_preparing or switching:
+                    if not pbtn.winfo_ismapped():
+                        pbtn.pack(side="left", before=mbtn)
+                    pbtn.configure(state="disabled")
+                    mbtn.configure(state="disabled")
+                elif not installed:
+                    if not pbtn.winfo_ismapped():
+                        pbtn.pack(side="left", before=mbtn)
+                    pbtn.configure(
+                        state="normal",
+                        text="一键准备并使用" if not st["runtime_ready"] else "下载模型",
+                    )
+                    mbtn.configure(state="disabled")
+                elif mid == active_id:
+                    # Active model already has status badge at top-right; hide redundant disabled primary button.
+                    pbtn.pack_forget()
+                    mbtn.configure(state="normal")
+                else:
+                    if not pbtn.winfo_ismapped():
+                        pbtn.pack(side="left", before=mbtn)
+                    pbtn.configure(state="normal", text="切换使用")
+                    mbtn.configure(state="normal")
+
+        threading.Thread(target=self._compute_storage_async, daemon=True, name="storage-scan").start()
+
+    def quick_switch_model(self, short_label: str):
+        target = next((s for s in list_models() if s.short_label == short_label), None)
+        if target is None or target.model_id == self.preferences.model_id:
+            return
+        self.switch_to_model(target.model_id)
+
+    def switch_to_model(self, target_model_id: str):
+        spec = get_model(target_model_id)
+        if self.res_preparing:
+            self.show_error("请先停止当前资源下载或修复任务，再切换语音模型。")
+            self.active_model_short.set(get_model(self.preferences.model_id).short_label)
+            return
+        if self.exporting or self.estimating:
+            self.show_error("请先停止当前任务，再切换语音模型。")
+            self.active_model_short.set(get_model(self.preferences.model_id).short_label)
+            return
+        st = resource_manager.get_resource_status(model_id=spec.model_id)
+        if not st["models"][spec.model_id]["installed"]:
+            self.show_error(f"{spec.name} 尚未安装，请先在“模型与资源”中下载。")
+            self.active_model_short.set(get_model(self.preferences.model_id).short_label)
+            return
+        if not st["runtime_ready"]:
+            self.show_error("共享运行环境未就绪，请先修复或安装运行环境。")
+            self.active_model_short.set(get_model(self.preferences.model_id).short_label)
+            return
+
+        if not self.reader:
+            # Preview / demo mode
+            self.preferences.model_id = spec.model_id
+            self.sync_model_capabilities_ui()
+            self.refresh_resource_status()
+            self.status.set(f"已切换至 {spec.name}（预览模式）。")
+            return
+
+        try:
+            self.reader.switch_model(spec.model_id, st["models"][spec.model_id]["dir"])
+            if self.preferences.model_enabled:
+                self.status.set(f"正在切换至 {spec.name}…")
+                self.refresh_resource_status()
+        except ValueError as exc:
+            self.active_model_short.set(get_model(self.preferences.model_id).short_label)
+            self.show_error(str(exc))
+
+    def model_primary_action(self, model_id: str):
+        st = resource_manager.get_resource_status(model_id=model_id)
+        if st["models"][model_id]["installed"]:
+            self.switch_to_model(model_id)
+        else:
+            mode = "full" if not st["runtime_ready"] else "model_only"
+            self.start_prepare_resources(model_id=model_id, mode=mode)
+
+    def show_model_more_menu(self, model_id: str):
+        spec = get_model(model_id)
+        st = resource_manager.get_resource_status(model_id=model_id)
+        m_st = st["models"][model_id]
+        installed = m_st["installed"]
+        is_running = (
+            self.reader is not None
+            and self.reader.ready
+            and self.reader.loaded_model_id == model_id
+        )
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(
+            label="校验完整性",
+            state="normal" if installed and not self.res_preparing else "disabled",
+            command=lambda: self.verify_single_model(model_id),
+        )
+        menu.add_command(
+            label="修复模型",
+            state="normal" if not self.res_preparing else "disabled",
+            command=lambda: self.start_prepare_resources(model_id=model_id, mode="model_only"),
+        )
+        menu.add_command(
+            label="打开模型目录",
+            state="normal" if m_st["dir"].is_dir() else "disabled",
+            command=lambda: os.startfile(str(m_st["dir"])),
+        )
+        menu.add_separator()
+        menu.add_command(
+            label="删除模型" if m_st["managed"] else "解除外部目录引用",
+            state="normal" if installed and not is_running and not self.res_preparing else "disabled",
+            command=lambda: self.delete_single_model(model_id),
+        )
+        btn = self.model_cards[model_id]["more_btn"]
+        x = btn.winfo_rootx()
+        y = btn.winfo_rooty() + btn.winfo_height()
+        menu.tk_popup(x, y)
+
+    def verify_single_model(self, model_id: str):
+        if self.res_preparing:
+            return
+        spec = get_model(model_id)
+        self.res_preparing = True
+        self.res_active_target = model_id
+        self.res_cancel = threading.Event()
+        self.res_task_frame.pack(fill="x", padx=18, pady=(0, 8))
+        self.res_progress.set(0.0)
+        self.res_pause_btn.configure(state="normal")
+        self.res_detail.set(f"正在校验 {spec.name} 全部文件 SHA-256…")
+        self.refresh_resource_status()
+
+        def work():
+            try:
+                ok, msg = resource_manager.verify_model_integrity(cancel=self.res_cancel, model_id=model_id)
+                if ok:
+                    self.events.put(("res_done", msg))
+                else:
+                    self.events.put(("res_error", msg))
+            except Exception as exc:
+                self.events.put(("res_error", str(exc)))
+
+        threading.Thread(target=work, daemon=True, name="model-verify").start()
+
+    def delete_single_model(self, model_id: str):
+        spec = get_model(model_id)
+        st = resource_manager.get_resource_status(model_id=model_id)
+        m_st = st["models"][model_id]
+        is_running = (
+            self.reader is not None
+            and self.reader.ready
+            and self.reader.loaded_model_id == model_id
+        )
+        if is_running:
+            self.show_error(f"{spec.name} 正在运行中，请先切换到其他模型或关闭模型后再删除。")
+            return
+        usage = self._last_storage_usage or {}
+        size_bytes = usage.get("model_bytes", {}).get(model_id, 0)
+        size_hint = resource_manager.format_size(size_bytes) if size_bytes else "约数 GB"
+        last_warn = "\n\n注意：这是当前唯一已安装的模型，删除后需重新下载模型才能朗读。" if st["installed_count"] <= 1 else ""
+        if m_st["managed"]:
+            prompt = (
+                f"确定要删除 {spec.name} 吗？\n\n"
+                f"预计释放空间：{size_hint}\n"
+                f"删除范围：仅删除该模型目录（不删除共享运行环境、其他模型及个人设置）。{last_warn}"
+            )
+        else:
+            prompt = f"确定要解除 {spec.name} 外部复用目录的引用吗？\n不会删除磁盘上的原始文件。{last_warn}"
+        if not messagebox.askyesno("删除模型确认", prompt, parent=self.root):
+            return
+        try:
+            _, msg = resource_manager.delete_model(
+                model_id,
+                active_model_id=self.preferences.model_id,
+                model_running=is_running,
+            )
+            self.status.set(msg)
+            self.refresh_resource_status()
+        except Exception as exc:
+            self.show_error(str(exc))
+
+    def start_prepare_runtime(self):
+        self.start_prepare_resources(model_id=self.preferences.model_id, mode="runtime_only")
 
     def change_download_source(self, label):
         key = resource_manager.SOURCE_CHOICES.get(label, "cn_aliyun")
@@ -613,15 +940,20 @@ class App:
         except OSError as exc:
             self.show_error(f"更改数据目录失败：{exc}")
 
-    def start_prepare_resources(self):
+    def start_prepare_resources(self, model_id: str | None = None, mode: str = "full"):
         if self.res_preparing:
             return
+        target_id = model_id or self.preferences.model_id
         self.res_preparing = True
+        self.res_active_target = "runtime" if mode == "runtime_only" else target_id
         self.res_cancel = threading.Event()
         self.res_prepare_btn.configure(state="disabled", text="正在处理…")
+        self.res_pause_btn.pack(side="left", padx=(8, 0), after=self.res_prepare_btn)
         self.res_pause_btn.configure(state="normal")
+        self.res_task_frame.pack(fill="x", padx=18, pady=(0, 8))
         self.res_progress.set(0.0)
         self.res_detail.set("正在检查磁盘空间与已有资源…")
+        self.refresh_resource_status()
         src = self.preferences.download_source
 
         def work():
@@ -629,6 +961,8 @@ class App:
                 lambda k, d: self.events.put((k, d)),
                 cancel=self.res_cancel,
                 source_key=src,
+                model_id=target_id,
+                mode=mode,
             )
             try:
                 preparer.run()
@@ -647,11 +981,21 @@ class App:
         if self.res_preparing:
             self.show_error("请先完成或暂停当前资源任务。")
             return
-        if not messagebox.askyesno("清理下载缓存", "确定要清理已安装完成的 wheel/安装包下载缓存吗？\n不会删除模型、私有运行环境或用户设置。", parent=self.root):
+        cache_bytes = resource_manager.get_download_cache_size()
+        if cache_bytes <= 0:
+            messagebox.showinfo("清理下载缓存", "当前没有可清理的下载缓存。", parent=self.root)
+            return
+        if not messagebox.askyesno(
+            "清理下载缓存",
+            f"将清理已完成安装的 wheel 与安装包下载缓存，预计释放 {resource_manager.format_size(cache_bytes)}。\n"
+            "不会删除已安装模型、共享运行环境或用户设置。",
+            parent=self.root,
+        ):
             return
         try:
             freed = resource_manager.clean_download_cache()
             self.status.set(f"已清理下载缓存，释放 {resource_manager.format_size(freed)}。")
+            self.refresh_resource_status()
         except Exception as exc:
             self.show_error(str(exc))
 
@@ -892,8 +1236,9 @@ class App:
                     self.show_error(data[1])
                 elif kind == "estimate_prepared" and data[0] is self.estimate_token:
                     token, analysis, sample, voice, style, speed = data
-                    # Reuse a short probe only for identical sampled text and settings.
-                    key = (voice, style, speed, hashlib.sha256(sample.text.encode("utf-8")).digest())
+                    # Reuse a short probe only for identical model, sampled text, and settings.
+                    mid = getattr(getattr(self, "preferences", None), "model_id", DEFAULT_MODEL_ID)
+                    key = (mid, voice, style, speed, hashlib.sha256(sample.text.encode("utf-8")).digest())
                     calibration = self.calibrations.get(key) if analysis.segments < 3 else None
                     if calibration is not None:
                         self.calibrations.move_to_end(key)
@@ -997,8 +1342,42 @@ class App:
                         else:
                             self.status.set(f"导出已取消，已完成的 {self.export_chapters_saved} 个分章文件已保留。" if self.export_chapters_saved else
                                             "导出已取消，临时音频已清理。")
+                elif kind == "model_switching":
+                    spec = get_model(data)
+                    self.status.set(f"正在切换至 {spec.name}…")
+                    self.refresh_resource_status()
+                elif kind == "model_switched":
+                    new_id, loaded = data
+                    self.preferences.model_id = new_id
+                    self.persist()
+                    self.sync_model_capabilities_ui()
+                    self.refresh_resource_status()
+                    spec = get_model(new_id)
+                    if not loaded:
+                        self.status.set(f"已选定 {spec.name}（模型当前未开启，下次开启后生效）。")
+                elif kind == "model_switch_failed":
+                    failed_id, issue = data
+                    self.sync_model_capabilities_ui()
+                    self.refresh_resource_status()
+                    self.report_issue(issue)
                 elif kind == "res_gpu":
-                    self.res_gpu_info.set(data)
+                    self._gpu_ok, summary = data
+                    self.res_gpu_info.set(summary)
+                    self.refresh_resource_status()
+                elif kind == "res_rt_details":
+                    self.rt_details_var.set(data)
+                elif kind == "res_storage":
+                    self._last_storage_usage = data
+                    self.storage_usage_var.set(
+                        f"共享环境 {resource_manager.format_size(data['runtime_bytes'])} · "
+                        f"模型 {resource_manager.format_size(data['models_total_bytes'])} · "
+                        f"下载缓存 {resource_manager.format_size(data['cache_bytes'])}"
+                    )
+                    for mid, sz in data.get("model_bytes", {}).items():
+                        if sz > 0 and mid in self.model_size_vars:
+                            st_m = resource_manager.get_model_status(mid)
+                            reused_tag = " · 复用外部目录" if st_m["legacy_reused"] else ""
+                            self.model_size_vars[mid].set(f"已安装：{resource_manager.format_size(sz)}{reused_tag}")
                 elif kind == "res_progress":
                     ratio = min(1.0, data["done"] / max(1, data["total"]))
                     self.res_progress.set(ratio)
@@ -1010,23 +1389,38 @@ class App:
                 elif kind == "res_status":
                     self.res_detail.set(data)
                 elif kind == "res_done":
+                    finished_target = self.res_active_target
                     self.res_preparing = False
+                    self.res_active_target = None
                     self.res_cancel = None
                     self.res_prepare_btn.configure(state="normal")
                     self.res_pause_btn.configure(state="disabled")
+                    self.res_task_frame.pack_forget()
                     self.refresh_resource_status()
                     self.status.set(data)
-                    if self.reader and not self.reader.ready and not self.reader.loading and resource_manager.get_resource_status()["ready"]:
-                        try:
-                            self.reader.set_model_enabled(True)
-                        except ValueError:
-                            pass
+                    # Only auto-load if reader isn't ready yet and the prepared model is active or only installed model
+                    cur_st = resource_manager.get_resource_status(model_id=self.preferences.model_id)
+                    if (
+                        self.reader
+                        and not self.reader.ready
+                        and not self.reader.loading
+                        and self.preferences.model_enabled
+                    ):
+                        if cur_st["ready"]:
+                            try:
+                                self.reader.set_model_enabled(True)
+                            except ValueError:
+                                pass
+                        elif finished_target in MODEL_ORDER and cur_st["runtime_ready"] and cur_st["models"][finished_target]["installed"]:
+                            self.switch_to_model(finished_target)
                 elif kind == "res_error":
                     self.res_preparing = False
+                    self.res_active_target = None
                     self.res_cancel = None
-                    self.res_prepare_btn.configure(state="normal", text="重试准备")
+                    self.res_prepare_btn.configure(state="normal", text="重试")
                     self.res_pause_btn.configure(state="disabled")
                     self.res_detail.set(f"处理未完成：{data}")
+                    self.refresh_resource_status()
                     self.show_error(data)
                 elif kind == "audio_warning":
                     logging.warning(data)
