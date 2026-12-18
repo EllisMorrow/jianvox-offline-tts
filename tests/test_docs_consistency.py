@@ -53,6 +53,29 @@ class DocsConsistencyTests(unittest.TestCase):
             self.assertNotIn("releases/tag/v1.0.", text, f"{doc.name} still points to stale v1.0.x release")
             self.assertNotIn("releases/download/v1.0.", text, f"{doc.name} still downloads stale v1.0.x zip")
 
+    def test_zh_en_readme_model_metrics_and_manifest_consistency(self):
+        import json
+        m17_all = json.loads((ROOT / "scripts" / "download_manifest.json").read_text(encoding="utf-8"))["files"]
+        m06_files = json.loads((ROOT / "scripts" / "model_manifest_0_6b.json").read_text(encoding="utf-8"))["files"]
+        m17_bytes = sum(f["size"] for f in m17_all if "Qwen3-TTS-12Hz-1.7B-CustomVoice/" in f["path"])
+        m06_bytes = sum(f["size"] for f in m06_files)
+        s17 = f"{m17_bytes / 1024**3:.2f} GiB"
+        s06 = f"{m06_bytes / 1024**3:.2f} GiB"
+        zh = (ROOT / "README.md").read_text(encoding="utf-8")
+        en = (ROOT / "README.en.md").read_text(encoding="utf-8")
+        for token in (s17, s06, "7.49 GiB", "5.61 GiB", "1.69 GiB", "8 GB", "6 GB", "16 GB"):
+            self.assertIn(token, zh, f"Missing {token} in README.md")
+            self.assertIn(token, en, f"Missing {token} in README.en.md")
+
+    def test_public_audio_urls_map_to_existing_files(self):
+        url_re = re.compile(r"https://raw\.githubusercontent\.com/[^/]+/[^/]+/main/(docs/audio/[A-Za-z0-9_.-]+\.mp3)")
+        for doc in (ROOT / "README.md", ROOT / "README.en.md"):
+            text = doc.read_text(encoding="utf-8")
+            matches = url_re.findall(text)
+            self.assertEqual(len(matches), 8, f"Expected 8 audio links in {doc.name}")
+            for rel in matches:
+                self.assertTrue((ROOT / rel).is_file(), f"Audio link target missing: {rel}")
+
 
 if __name__ == "__main__":
     unittest.main()

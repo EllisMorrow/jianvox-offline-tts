@@ -47,7 +47,7 @@ All clips below were generated locally by JianVox. Each row uses the **exact sam
 - **Chinese Natural Reading (Serena)**: 今天上午的阳光格外柔和，微风拂过窗台，适合泡一杯清茶，静下心来读几页好书。
 - **English Natural Reading (Ryan)**: Offline speech synthesis lets you listen to articles privately without sending any text to the cloud.
 - **Mixed Chinese / English / Numbers (Vivian)**: 2026年10月25日，AI模型从1.7B精简到0.6B，价格下降35.5%，响应速度提升明显。
-- **Chinese Polyphones (Serena)**: 他把银行里的长发照片重新整理了一遍，觉得这行工作很有意义。
+- **Chinese Polyphones (Serena)**: 银行门口的行人渐渐多了起来。他背着行李，重新走进音乐大厅，准备参加今天下午的演出。
 
 </details>
 
