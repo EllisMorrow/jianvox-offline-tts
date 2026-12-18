@@ -6,7 +6,7 @@
   <p>A local, offline AI text-to-speech reader and MP3 exporter for Windows.<br />Select text, press F4, and listen — privately and offline.</p>
 
   <p>
-    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.1.0"><img alt="Download Windows Client v1.1.0" src="https://img.shields.io/badge/Download_Windows_Client-v1.1.0-357A70?style=for-the-badge" /></a>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest"><img alt="Download Windows Client v1.1.0" src="https://img.shields.io/badge/Download_Windows_Client-v1.1.0-357A70?style=for-the-badge" /></a>
     <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases"><img alt="All Releases" src="https://img.shields.io/badge/All_Releases-GitHub-68758A?style=for-the-badge" /></a>
   </p>
   <p>
@@ -23,7 +23,7 @@
     <a href="#interface--themes">Interface &amp; Themes</a> ·
     <a href="#requirements">Requirements</a>
   </p>
-  <sub>v1.1.0 is the current pre-release; v0.9.1 remains the latest stable release. Internet is required for initial setup; speech synthesis runs completely offline afterward.</sub>
+  <sub>v1.1.0 is the latest stable release. Internet is required for initial setup; speech synthesis runs completely offline afterward.</sub>
 </div>
 
 ## Why JianVox?
@@ -40,13 +40,13 @@ When going through long articles, study notes, or documents, you shouldn't have 
 
 **① Download → ② Unzip & Open → ③ One-Click Setup → ④ Select Text & Press F4**
 
-1. Download the [Windows x64 portable client (v1.1.0)](https://github.com/EllisMorrow/jianvox-offline-tts/releases/download/v1.1.0/JianVox-v1.1.0-windows-x64.zip) (~**33.7 MiB** — lightweight app only; does not bundle models or PyTorch).
+1. Download the portable Windows x64 client from the [Latest Release](https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest) (~**33.8 MiB** — lightweight app only; does not bundle models or PyTorch).
 2. Extract the folder and launch `JianVox.exe`. No pre-installed Python, Git, CUDA Toolkit, or FFmpeg is required.
-3. Open **模型与资源 (Models & Resources)** in the sidebar, choose your data directory and download source, then pick either **Qwen3-TTS 1.7B (Default / Recommended)** or **Qwen3-TTS 0.6B (Lightweight, no style instructions)** and click **一键准备并使用 (One-Click Setup)**. Existing `v1.0.x` users keep their 1.7B model and runtime with zero re-downloads.
+3. Open **模型与资源 (Models & Resources)** in the sidebar, choose your data directory and download source, then pick either **Qwen3-TTS 1.7B (Default / Recommended)** or **Qwen3-TTS 0.6B (Lightweight, no style instructions)** and click **一键准备并使用 (One-Click Setup)**. Existing `v0.9.1` / `v1.0.x` users keep their 1.7B model and runtime with zero re-downloads.
 4. Once ready, select text in any desktop app and press `F4`, or paste text directly into JianVox to listen or export MP3.
 
 > [!NOTE]
-> `v1.1.0` has been verified for dual-model local NVIDIA GPU synthesis, switching, and MP3 export. Full end-to-end first-time setup on a clean Windows PC without Python has not yet been validated on bare metal; `v1.1.0` is therefore published as a **Pre-release** while `v0.9.1` remains the latest stable release. See [Validation](docs/VALIDATION.md) for details.
+> `v1.1.0` has been verified for dual-model local NVIDIA GPU synthesis, switching, MP3 export, memory behavior, and legacy upgrades. Full end-to-end first-time setup on a clean Windows PC without Python has not yet been validated on bare metal. See [Validation](docs/VALIDATION.md) for details.
 
 ## Model Choice & System Requirements
 

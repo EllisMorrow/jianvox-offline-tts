@@ -6,7 +6,7 @@
   <p>一款在 Windows 本地运行的离线划词朗读与 MP3 导出助手。<br />选中文字，即刻聆听 · 自然语音 · 完全离线</p>
 
   <p>
-    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/tag/v1.1.0"><img alt="下载 Windows 客户端 v1.1.0" src="https://img.shields.io/badge/下载_Windows_客户端-v1.1.0-357A70?style=for-the-badge" /></a>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest"><img alt="下载 Windows 客户端 v1.1.0" src="https://img.shields.io/badge/下载_Windows_客户端-v1.1.0-357A70?style=for-the-badge" /></a>
     <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases"><img alt="全部版本 Releases" src="https://img.shields.io/badge/全部版本-Releases-68758A?style=for-the-badge" /></a>
   </p>
   <p>
@@ -23,7 +23,7 @@
     <a href="#界面与主题">界面与主题</a> ·
     <a href="#运行要求">运行要求</a>
   </p>
-  <sub>v1.1.0 为当前预发布版本；v0.9.1 仍为最新稳定版。首次准备需要联网，完成后朗读可完全离线。</sub>
+  <sub>v1.1.0 为当前最新正式稳定版。首次准备需要联网，完成后朗读可完全离线。</sub>
 </div>
 
 ## 为什么是聆笺？
@@ -40,13 +40,13 @@
 
 **① 下载客户端 → ② 解压并打开 → ③ 一键准备 → ④ 选中文字，按 F4**
 
-1. 下载 [Windows x64 便携客户端（v1.1.0）](https://github.com/EllisMorrow/jianvox-offline-tts/releases/download/v1.1.0/JianVox-v1.1.0-windows-x64.zip)。约 **33.7 MiB**，仅为轻量客户端程序，不包含语音模型和大型推理依赖。
+1. 前往 [GitHub 最新正式版页面](https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest) 下载 Windows x64 便携客户端（约 **33.8 MiB**，仅为轻量客户端程序，不包含语音模型和大型推理依赖）。
 2. 解压整个文件夹，双击 `JianVox.exe`，无需预装 Python、Git、CUDA Toolkit 或 FFmpeg。
-3. 打开左侧 **模型与资源**，在首次准备前选择存储位置及下载源，在 **Qwen3-TTS 1.7B（默认推荐）** 或 **Qwen3-TTS 0.6B（轻量可选）** 中任选其一并点击 **一键准备并使用**，软件会自动准备共享的私有 Python 推理环境与所选模型。已有 `v1.0.x` 完整环境的老用户升级后可直接继续使用原有 1.7B 模型，无需重新下载或重装。
+3. 打开左侧 **模型与资源**，在首次准备前选择存储位置及下载源，在 **Qwen3-TTS 1.7B（默认推荐）** 或 **Qwen3-TTS 0.6B（轻量可选）** 中任选其一并点击 **一键准备并使用**，软件会自动准备共享的私有 Python 推理环境与所选模型。已有 `v0.9.1` / `v1.0.x` 完整环境的老用户升级后可直接继续使用原有 1.7B 模型，无需重新下载或重装。
 4. 声音准备就绪后，在任意支持文本选择的窗口中选中文字，按 `F4`；也可以在聆笺窗口内直接朗读或导出 MP3。
 
 > [!NOTE]
-> `v1.1.0` 已在本地 NVIDIA GPU 环境中验证双模型离线朗读、切换与导出；全新无 Python 的 Windows 电脑从零开始的完整下载与自动安装尚未实机验证，当前作为预发布版本（Pre-release）提供，`v0.9.1` 仍为最新稳定版。更多说明见 [快速入门](docs/QUICKSTART.md) 与 [验证说明](docs/VALIDATION.md)。
+> `v1.1.0` 已在本地 NVIDIA GPU 环境中完成双模型离线朗读、切换、导出、内存与历史升级验证；全新无 Python 的 Windows 裸机从零一键安装尚未在独立裸机上实测。更多实测记录与边界说明见 [快速入门](docs/QUICKSTART.md) 与 [验证说明](docs/VALIDATION.md)。
 
 ## 模型选择与运行要求
 
