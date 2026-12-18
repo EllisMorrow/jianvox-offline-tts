@@ -24,6 +24,7 @@ __pycache__/
 *.bin
 *.wav
 *.mp3
+!docs/audio/*.mp3
 *.whl
 *.exe
 *.zip

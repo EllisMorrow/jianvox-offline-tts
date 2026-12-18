@@ -3,163 +3,238 @@
 
   <h1>JianVox · 聆笺</h1>
   <p><strong>Turn written words into natural speech.</strong></p>
-  <p>A local, offline AI text-to-speech reader and MP3 exporter for Windows.<br />Select text, press F4, and listen — privately and offline.</p>
+  <p>Select text, press <kbd>F4</kbd>, and let your PC read it aloud.<br />A local Windows AI text-to-speech reader for offline listening, selection reading, and MP3 export.</p>
 
   <p>
-    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest"><img alt="Download Windows Client v1.1.0" src="https://img.shields.io/badge/Download_Windows_Client-v1.1.0-357A70?style=for-the-badge" /></a>
-    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases"><img alt="All Releases" src="https://img.shields.io/badge/All_Releases-GitHub-68758A?style=for-the-badge" /></a>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest"><img alt="Download Windows Client" src="https://img.shields.io/github/v/release/EllisMorrow/jianvox-offline-tts?label=Download_Windows_Client&color=357A70&style=for-the-badge" /></a>
+    <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/Changelog-View_History-68758A?style=for-the-badge" /></a>
   </p>
   <p>
+    <a href="https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest">Direct link to Latest Release</a> ·
     <a href="https://github.com/EllisMorrow/jianvox-offline-tts/actions/workflows/checks.yml"><img alt="Source checks" src="https://github.com/EllisMorrow/jianvox-offline-tts/actions/workflows/checks.yml/badge.svg?branch=main" /></a>
-    <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-4E6B8A" />
-    <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-777777" /></a>
-    <img alt="Local AI" src="https://img.shields.io/badge/AI-Local%20%26%20Offline-357A70" />
   </p>
   <p>
-    <a href="README.md">简体中文</a> ·
-    English ·
-    <a href="#quick-start">Quick Start</a> ·
-    <a href="#features">Features</a> ·
-    <a href="#interface--themes">Interface &amp; Themes</a> ·
-    <a href="#requirements">Requirements</a>
+    Windows 10/11 x64 · NVIDIA GPU Required · 9 Voices · 10 Languages
   </p>
-  <sub>v1.1.0 is the latest stable release. Internet is required for initial setup; speech synthesis runs completely offline afterward.</sub>
+  <p>
+    <a href="README.md">简体中文</a> · English &nbsp;|&nbsp;
+    <a href="#-listen-to-real-samples">Audio Samples</a> ·
+    <a href="#model-choice--system-requirements">Models &amp; Requirements</a> ·
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#faq">FAQ</a>
+  </p>
+  <sub>Internet is required for initial resource setup; speech synthesis runs completely offline afterward.</sub>
 </div>
 
-## Why JianVox?
+---
 
-Some text is better read; some is better heard.
+## 🎧 Listen to Real Samples
 
-When going through long articles, study notes, or documents, you shouldn't have to paste them into a web page or send your reading material to the cloud. Highlight any text, press a hotkey, and listen to natural speech generated locally on your own GPU.
+All clips below were generated locally by JianVox. Each row uses the **exact same text, voice, and default speed** for a fair side-by-side comparison.
 
-| Long-Form Reading | Study & Review | Listen Anywhere |
-| :---: | :---: | :---: |
-| Ease eye strain during long sessions | Reinforce comprehension by listening | Export single-file or chaptered MP3s |
+| Sample | Voice | 1.7B · High Quality | 0.6B · Lightweight |
+| :--- | :--- | :---: | :---: |
+| Chinese Natural Reading | Serena | [▶ Play MP3](https://raw.githubusercontent.com/EllisMorrow/jianvox-offline-tts/main/docs/audio/zh_article_1_7b.mp3) | [▶ Play MP3](https://raw.githubusercontent.com/EllisMorrow/jianvox-offline-tts/main/docs/audio/zh_article_0_6b.mp3) |
+| English Natural Reading | Ryan | [▶ Play MP3](https://raw.githubusercontent.com/EllisMorrow/jianvox-offline-tts/main/docs/audio/en_article_1_7b.mp3) | [▶ Play MP3](https://raw.githubusercontent.com/EllisMorrow/jianvox-offline-tts/main/docs/audio/en_article_0_6b.mp3) |
+| Mixed Chinese / English / Numbers | Vivian | [▶ Play MP3](https://raw.githubusercontent.com/EllisMorrow/jianvox-offline-tts/main/docs/audio/mixed_num_1_7b.mp3) | [▶ Play MP3](https://raw.githubusercontent.com/EllisMorrow/jianvox-offline-tts/main/docs/audio/mixed_num_0_6b.mp3) |
+| Chinese Polyphones | Serena | [▶ Play MP3](https://raw.githubusercontent.com/EllisMorrow/jianvox-offline-tts/main/docs/audio/polyphone_1_7b.mp3) | [▶ Play MP3](https://raw.githubusercontent.com/EllisMorrow/jianvox-offline-tts/main/docs/audio/polyphone_0_6b.mp3) |
 
-## Quick Start
+<sub>Note: Encoded with the client's 24 kHz MP3 profile (<code>compression_level=0.1</code>). Constant-gain loudness alignment was applied across samples for fair listening comparison while preserving dynamics; no other audio post-processing was used.</sub>
 
-**① Download → ② Unzip & Open → ③ One-Click Setup → ④ Select Text & Press F4**
+<details>
+<summary>View source texts for all 4 sample pairs</summary>
 
-1. Download the portable Windows x64 client from the [Latest Release](https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest) (~**33.8 MiB** — lightweight app only; does not bundle models or PyTorch).
-2. Extract the folder and launch `JianVox.exe`. No pre-installed Python, Git, CUDA Toolkit, or FFmpeg is required.
-3. Open **模型与资源 (Models & Resources)** in the sidebar, choose your data directory and download source, then pick either **Qwen3-TTS 1.7B (Default / Recommended)** or **Qwen3-TTS 0.6B (Lightweight, no style instructions)** and click **一键准备并使用 (One-Click Setup)**. Existing `v0.9.1` / `v1.0.x` users keep their 1.7B model and runtime with zero re-downloads.
-4. Once ready, select text in any desktop app and press `F4`, or paste text directly into JianVox to listen or export MP3.
+- **Chinese Natural Reading (Serena)**: 今天上午的阳光格外柔和，微风拂过窗台，适合泡一杯清茶，静下心来读几页好书。
+- **English Natural Reading (Ryan)**: Offline speech synthesis lets you listen to articles privately without sending any text to the cloud.
+- **Mixed Chinese / English / Numbers (Vivian)**: 2026年10月25日，AI模型从1.7B精简到0.6B，价格下降35.5%，响应速度提升明显。
+- **Chinese Polyphones (Serena)**: 他把银行里的长发照片重新整理了一遍，觉得这行工作很有意义。
 
-> [!NOTE]
-> `v1.1.0` has been verified for dual-model local NVIDIA GPU synthesis, switching, MP3 export, memory behavior, and legacy upgrades. Full end-to-end first-time setup on a clean Windows PC without Python has not yet been validated on bare metal. See [Validation](docs/VALIDATION.md) for details.
+</details>
+
+---
 
 ## Model Choice & System Requirements
 
-Both models **share one private Python inference runtime**, can be installed side by side, and switch safely with only one model loaded at a time. Existing `v1.0.x` users keep their 1.7B model and runtime without re-downloading.
+Both models support **9 preset voices, 10 languages, 24 kHz streaming playback, and MP3 export**, and **share one private offline inference runtime**. You can install both side by side; only the active model is loaded in memory.
 
-| Comparison | Qwen3-TTS 1.7B High Quality (Default) | Qwen3-TTS 0.6B Lightweight (Optional) |
+| Key Difference | 1.7B · High Quality (Default) | 0.6B · Lightweight (Optional) |
 | :--- | :--- | :--- |
-| **Positioning** | Default recommended · full features & quality | Lightweight optional · lower VRAM & footprint |
-| **Preset Voices / Languages** | 9 built-in voices · 10 languages | 9 built-in voices · 10 languages |
+| **Best For** | Daily reading, long articles, style control, MP3 export | Tighter VRAM budgets & lightweight multitasking |
 | **Custom Style Instructions** | Supported | Not supported (saved style restored on 1.7B) |
-| **Audio / Offline Export** | 24 kHz streaming · Single/Chaptered/Clipboard MP3 | 24 kHz streaming · Single/Chaptered/Clipboard MP3 |
-| **Model Size on Disk** | ~4.21 GiB | ~2.33 GiB (~1.69 GiB incremental if 1.7B exists) |
-| **Fresh Setup Download** | ~7.49 GiB (includes shared runtime) | ~5.61 GiB (includes shared runtime) |
-| **Measured VRAM Delta** | ~+4.65 GiB | ~+2.75 GiB (~41%–42% lower VRAM delta) |
-| **Measured Resident RAM (WS)** | ~2.07 GiB | ~2.11 GiB (similar to 1.7B) |
+| **Model Size on Disk** | 4.21 GiB | 2.33 GiB |
+| **Fresh Setup Download (w/ Runtime)** | 7.49 GiB | 5.61 GiB |
+| **Measured VRAM Delta** | ~4.65 GiB | ~2.75 GiB (~41%–42% lower VRAM delta) |
+| **Worker Resident RAM (WS)** | ~2.07 GiB | ~2.11 GiB (similar to 1.7B) |
 | **Recommended VRAM** | 8 GB or higher | 6 GB or higher |
 | **Recommended System RAM** | 16 GB or higher | 16 GB or higher |
-| **Best For** | High-quality reading, style control, long MP3s | Tighter VRAM budgets & faster synthesis |
 
-> VRAM and RAM figures above are **recommended specifications**; minimum usable hardware thresholds have not been formally verified. In local testing, 0.6B reduces VRAM delta by ~41%–42% and improves synthesis speed, while physical resident RAM (Working Set) remains close to 1.7B. See [Validation](docs/VALIDATION.md) for test logs.
+> **Not sure which to pick?** Choose **1.7B** if you have enough VRAM; choose **0.6B** to reduce VRAM usage. If 1.7B is already installed, adding 0.6B reuses shared files and downloads only **~1.69 GiB**.
 
-| Runtime Environment | Requirement & Notes |
-| :--- | :--- |
-| **OS** | Windows 10 / 11, x64 |
-| **GPU & Driver** | NVIDIA GPU supporting BF16 with a PyTorch CUDA 12.8 compatible driver (Ampere or newer recommended as reference); CPU-only, AMD, and Intel GPUs are not supported |
-| **Storage** | Checked dynamically per install task; 18–25 GiB free space recommended for initial setup (download cache can be cleaned afterward) |
-| **Network & Audio** | Internet required for initial setup and optional update checks; fully offline afterward. Standard audio output required |
-
-## Features
-
-| Feature | What It Does |
-| :--- | :--- |
-| **Global Selection Reading** | Highlight text in any supported Windows app and press `F4` to listen. |
-| **Natural Local Voices** | 9 built-in voices, natural-language style instructions, and 24 kHz streaming playback. |
-| **Playback Control** | 0.75×–1.50× pitch-preserving speed, 0%–150% volume, pause/resume, and stop. |
-| **MP3 Export** | Export single-file or chapter-split MP3 audio with duration and size estimates. |
-| **Clipboard → MP3** | Copy text → one-click MP3 generation → `Ctrl+V` to paste the real MP3 file directly, with clipboard-change protection (saved under `<data_root>/exports/clipboard`, no text history). |
-| **Markdown-Friendly** | Filters Markdown syntax symbols for cleaner listening of notes and docs. |
-| **Offline & Private** | No cloud inference after setup; text stays in memory and no reading history is saved. |
-| **Dual Entry & Tray** | Portable `JianVox.exe` and `python main.py` share one unified data directory and support system tray background mode. |
-| **Built-In Resource Center** | 6 download profiles (3 official + 3 CN mirrors), resumable downloads, SHA-256 verification, and private runtime setup. |
-
-### Three Hotkeys for Your Reading Flow
-
-<div align="center">
-
-| <kbd>F4</kbd> | <kbd>F6</kbd> | <kbd>F7</kbd> |
-| :---: | :---: | :---: |
-| **Read Selection** | **Stop** | **Pause / Resume** |
-
-</div>
-
-## Interface & Themes
-
-**Designed to blend into your reading space rather than distract from it.**
-
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="docs/screenshots/reader.png" alt="JianVox Light Mode" width="100%" /><br /><sub>Light Mode · Crisp Reading</sub></td>
-    <td width="50%" align="center"><img src="docs/screenshots/reader-dark.png" alt="JianVox Dark Mode" width="100%" /><br /><sub>Dark Mode · Quiet Listening</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><img src="docs/screenshots/themes-overview.png" alt="14 Classic Themes with Aa Light/Dark Preview" width="100%" /><br /><sub>14 Classic Palettes · Circular Aa Light/Dark Preview</sub></td>
-    <td width="50%" align="center"><img src="docs/screenshots/resources.png" alt="Built-In Model and Resource Center" width="100%" /><br /><sub>Built-In Resource Center · Setup & Verification</sub></td>
-  </tr>
-</table>
-
-14 classic low-saturation reading palettes × independent light and dark modes (28 combinations total), with system-theme following and a one-click sidebar toggle that never interrupts playback or export.
-
-## Requirements
+### Runtime Environment
 
 | Item | Requirement & Notes |
 | :--- | :--- |
-| OS | Windows 10 / 11, x64 |
-| GPU & Driver | NVIDIA GPU supporting BF16 with a driver compatible with PyTorch CUDA 12.8 (Ampere or newer recommended as reference) |
-| VRAM (Recommended) | 8 GB+ recommended; minimum usable VRAM threshold has not been formally verified |
-| System RAM (Recommended) | 16 GB+ recommended; minimum usable RAM threshold has not been formally verified |
-| Download Size | Portable client ~33.7 MiB; initial 1.7B setup ~7.49 GiB (with shared runtime), initial 0.6B setup ~5.61 GiB; adding 0.6B alongside 1.7B downloads ~1.69 GiB |
-| Disk Space | Free space is checked dynamically per install task; 18–25 GiB recommended for initial setup (download cache can be cleaned after installation) |
-| Network & Audio | Internet required for initial setup and optional update checks; offline afterward. Standard audio output device required |
+| **OS** | Windows 10 / 11, x64 |
+| **GPU & Driver** | NVIDIA GPU supporting BF16 with a driver compatible with PyTorch CUDA 12.8 (Ampere or newer recommended as reference) |
+| **Disk Space** | Checked dynamically per install task; 18–25 GiB free space recommended for initial setup (download cache can be cleaned afterward) |
+| **Network & Audio** | Internet required for initial setup and optional update checks; fully offline afterward. Standard audio output required |
+| **Dependencies** | Managed automatically by the portable client (no manual Python, PyTorch, Git, CUDA Toolkit, or FFmpeg required) |
 
-With the portable Windows client, you do **not** need to pre-install Python, PyTorch, the Qwen3-TTS model, Git, CUDA Toolkit, FFmpeg, or other Python dependencies — only Windows and a compatible NVIDIA driver.
+<sub>Note: CPU-only, AMD GPU, and Intel GPU inference are not currently supported. 6 GB and 8 GB are recommended VRAM figures; minimum hardware thresholds have not been formally verified. See [Validation](docs/VALIDATION.md) for test logs.</sub>
 
-CPU-only, AMD GPU, and Intel GPU inference are not currently supported. Default data root is `%LOCALAPPDATA%\JianVox` (configurable before initial setup; automated cross-disk migration of an existing environment is not yet fully verified on bare metal).
+---
+
+## Quick Start
+
+1. **Download**: Go to the [Latest Release](https://github.com/EllisMorrow/jianvox-offline-tts/releases/latest) and download `JianVox-vX.Y.Z-windows-x64.zip` (~**33.8 MiB**; regular users do not need GitHub's auto-generated `Source code` archives).
+2. **Extract & Launch**: Unzip the folder and double-click `JianVox.exe`.
+3. **Prepare a Model**: Open **模型与资源 (Models & Resources)**, choose your storage folder and download source (3 official + 3 CN mirrors), and click **一键准备并使用 (One-Click Setup)** on either 1.7B or 0.6B.
+4. **Start Listening**: Highlight text in a supported app and press <kbd>F4</kbd>, or paste text into JianVox to listen or export MP3.
+
+> **Upgrading from v0.9.1 / v1.0.x**: Existing compatible 1.7B models and runtimes are automatically reused without re-downloading. See [Quick Start Guide](docs/QUICKSTART.md) for details.
+
+---
+
+## Key Features & Hotkeys
+
+- **Global Selection Reading**: Highlight text in supported Windows apps and press <kbd>F4</kbd> to listen locally.
+- **Dual-Model Switching**: Install 1.7B (high quality) and/or 0.6B (lightweight) and switch cleanly with one click.
+- **Clipboard Reading & Clipboard → MP3**: Listen to clipboard text or generate an MP3 and copy the real file back to the clipboard for direct `Ctrl+V` pasting.
+- **Single & Chaptered MP3 Export**: Export single-file or chapter-split MP3s with duration/size estimates, multi-segment loudness balancing, and high-quality VBR encoding.
+- **Natural Playback Controls**: 0.75×–1.50× pitch-preserving speed, 0%–150% volume, Markdown/symbol filtering, and custom style instructions (1.7B only).
+- **Tray & Offline Privacy**: Runs quietly in the system tray with customizable global hotkeys; completely offline after setup.
+
+Default global hotkeys (customizable in the **快捷键 / Hotkeys** tab):
+
+<kbd>F4</kbd> Read Selection &nbsp;·&nbsp; <kbd>F6</kbd> Stop &nbsp;·&nbsp; <kbd>F7</kbd> Pause / Resume
+
+---
+
+## Interface & Themes
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reader-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/reader.png" />
+  <img src="docs/screenshots/reader.png" alt="JianVox v1.1.0 main reading interface with quick dual-model switcher" width="100%" />
+</picture>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/resources-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/resources.png" />
+        <img src="docs/screenshots/resources.png" alt="Models and Resources center with shared runtime and independent model cards" width="100%" />
+      </picture>
+      <br /><sub>Models &amp; Resources · Shared Runtime &amp; Dual Models</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/themes-overview.png" alt="14 classic reading palettes with light and dark Aa preview" width="100%" />
+      <br /><sub>14 Classic Palettes · Circular Aa Light/Dark Preview</sub>
+    </td>
+  </tr>
+</table>
 
 <details>
-<summary><strong>Technical & Developer Information</strong></summary>
+<summary>View all 14 classic reading palettes (independent Light &amp; Dark modes)</summary>
 
-- **Models**: `Qwen3-TTS-12Hz-1.7B-CustomVoice` (default) / `Qwen3-TTS-12Hz-0.6B-CustomVoice` (lightweight optional; same 9 voices, no style instructions)
-- **Inference**: `faster-qwen3-tts==0.5.4`, PyTorch `2.7.1+cu128`, BF16
-- **Audio**: 24 kHz streaming output
-- **Private Runtime**: Python 3.12.10
+Cinnabar · Terracotta · Warm Paper · Amber · Olive · Forest · Jade · Celadon · Ocean · Indigo · Lavender · Rose · Graphite · Monochrome
 
-Run from Python source (Windows, Python 3.12):
+</details>
+
+---
+
+## FAQ
+
+<details>
+<summary><strong>Can I run JianVox without an NVIDIA GPU?</strong></summary>
+
+No. CPU-only, AMD GPU, and Intel GPU inference are not currently supported. A BF16-capable NVIDIA GPU compatible with PyTorch CUDA 12.8 is required.
+
+</details>
+
+<details>
+<summary><strong>Why is the client ~34 MiB while initial setup downloads several GiB?</strong></summary>
+
+To keep client updates lightweight, the portable ZIP excludes model weights and PyTorch CUDA libraries. They are downloaded once into your unified data directory and reused across future client updates.
+
+</details>
+
+<details>
+<summary><strong>Do 1.7B and 0.6B require separate Python environments?</strong></summary>
+
+No. Both models share one private Python 3.12 runtime. Adding 0.6B alongside an existing 1.7B model also reuses identical shared files (~1.69 GiB incremental download).
+
+</details>
+
+<details>
+<summary><strong>Does it work completely offline? Is my text sent to any server?</strong></summary>
+
+Once resources are prepared, synthesis runs 100% locally with no text uploaded. Network access is only used when downloading/repairing resources or when you explicitly click "Check for Updates".
+
+</details>
+
+<details>
+<summary><strong>How do I unload the model to free VRAM and RAM?</strong></summary>
+
+Toggle off "启用语音模型 (Enable Speech Model)" under Settings → Recovery & Diagnostics. The inference worker exits immediately and frees VRAM/RAM; your preference is remembered across restarts.
+
+</details>
+
+<details>
+<summary><strong>Where are Clipboard → MP3 files saved?</strong></summary>
+
+Under `<data_root>/exports/clipboard/` (default `%LOCALAPPDATA%\JianVox\exports\clipboard\`). The real MP3 file is copied to the clipboard and remains pasteable even after exiting JianVox.
+
+</details>
+
+---
+
+## Privacy, Data & Resource Management
+
+- **Local Inference & Network Scope**: All TTS synthesis and MP3 encoding happen locally. Network access occurs only during resource download/repair or user-triggered update checks.
+- **No Text History vs. Saved Audio**: Reading text is kept in memory only and never saved to disk; exported MP3 files (including `exports/clipboard/`) and user preferences are saved locally.
+- **Unified Data Directory**: Defaults to `%LOCALAPPDATA%\JianVox` (shared by both EXE and Python source entries), containing `runtime/`, `models/`, `config/`, `downloads/`, and `exports/`.
+- **Cache Cleanup & Model Deletion**: Cleaning the download cache removes only wheel/installer archives without touching installed models or the runtime. Deleting a model removes only that managed model directory (external legacy directories are unlinked only). Cross-disk migration of an existing environment has not yet been fully validated on bare metal.
+
+---
+
+<details>
+<summary><strong>Developer & Technical Documentation</strong></summary>
+
+- **Official Models**: [`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) (default), [`Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice`](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice) (lightweight optional)
+- **Inference Stack**: [`faster-qwen3-tts==0.5.4`](https://github.com/andimarafioti/faster-qwen3-tts), PyTorch `2.7.1+cu128`, BF16, 24 kHz streaming
+- **Private Runtime**: Python 3.12.10 (isolated from system Python)
+
+Run from source (Windows, Python 3.12):
 
 ```powershell
 python -m pip install customtkinter darkdetect pillow numpy sounddevice soundfile audiotsm packaging
 python main.py
 ```
 
-Build the portable EXE (requires PyInstaller):
+Run automated tests:
+
+```powershell
+$env:PYTHONPATH = "app"
+pytest -q
+python tests/smoke_ui.py
+python tests/smoke_ui.py --hidden
+```
+
+Build portable EXE (requires PyInstaller):
 
 ```powershell
 .\scripts\build_exe.ps1
 ```
 
-Documentation: [Quick Start](docs/QUICKSTART.md) · [Project Structure](docs/STRUCTURE.md) · [Validation](docs/VALIDATION.md) · [Changelog](CHANGELOG.md)
+More docs: [Quick Start](docs/QUICKSTART.md) · [Project Structure](docs/STRUCTURE.md) · [Validation & Release Policy](docs/VALIDATION.md) · [Changelog](CHANGELOG.md) · [Third-Party Licenses](THIRD_PARTY.md)
 
 </details>
 
 ## License & Acknowledgments
 
-Source code is licensed under the [MIT License](LICENSE). Built with [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) and `faster-qwen3-tts`; models and third-party components follow their respective licenses in [THIRD_PARTY.md](THIRD_PARTY.md).
+JianVox source code is licensed under the [MIT License](LICENSE). Qwen3-TTS models, `faster-qwen3-tts`, and third-party libraries follow their respective licenses listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 <div align="center">
   <p>Another way to read.</p>
