@@ -8,7 +8,7 @@ from pathlib import Path
 from hotkeys import DEFAULT_HOTKEYS, validate_bindings
 from model_registry import DEFAULT_MODEL_ID, get_model, is_valid_model_id
 from ui_themes import PALETTE_LABELS
-from symbol_filter import DEFAULT_IGNORED_SYMBOLS
+from symbol_filter import DEFAULT_IGNORED_SYMBOLS, OLD_DEFAULT_IGNORED_SYMBOLS
 
 
 def _project_root() -> Path:
@@ -185,7 +185,9 @@ class Preferences:
     chaptered_export: bool = False
     close_to_tray: bool = True
     color_theme: str = "lavender"
-    symbol_filter_enabled: bool = False
+    markdown_filter_enabled: bool = True
+    builtin_symbols_enabled: bool = True
+    symbol_filter_enabled: bool = True
     ignored_symbols: str = DEFAULT_IGNORED_SYMBOLS
     model_enabled: bool = True
     model_id: str = DEFAULT_MODEL_ID
@@ -221,6 +223,10 @@ class Preferences:
             raise ValueError("分章导出设置无效。")
         if not isinstance(self.close_to_tray, bool):
             raise ValueError("关闭窗口后进入托盘设置无效。")
+        if not isinstance(self.markdown_filter_enabled, bool):
+            raise ValueError("Markdown 自动净化开关无效。")
+        if not isinstance(self.builtin_symbols_enabled, bool):
+            raise ValueError("内置常用符号开关无效。")
         if not isinstance(self.symbol_filter_enabled, bool):
             raise ValueError("符号屏蔽开关无效。")
         if not isinstance(self.ignored_symbols, str) or len(self.ignored_symbols) > 500:
@@ -247,6 +253,9 @@ class Preferences:
         # Backwards compatibility: missing or empty model_id defaults to 1.7B
         if not filtered.get("model_id"):
             filtered["model_id"] = DEFAULT_MODEL_ID
+        # Backwards compatibility: upgrade unmodified previous symbol filter defaults
+        if filtered.get("ignored_symbols") in OLD_DEFAULT_IGNORED_SYMBOLS:
+            filtered["ignored_symbols"] = DEFAULT_IGNORED_SYMBOLS
         prefs = cls(**filtered).validate()
         prefs._extra_fields = extra
         return prefs

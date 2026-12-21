@@ -28,7 +28,7 @@ from runtime_errors import RuntimeIssue
 from win_native import (Native, CopyCancelled, CopyUnavailable, clipboard_text, copy_selection,
                         clear_clipboard_if_unchanged, copy_file_to_clipboard, clipboard_files, U)
 
-from symbol_filter import filter_symbols
+from symbol_filter import filter_symbols, DEFAULT_IGNORED_SYMBOLS
 from version import APP_NAME, VERSION
 
 THEME_CHOICES = {"白天": "light", "夜晚": "dark", "跟随系统": "system"}
@@ -118,6 +118,12 @@ class App:
         self.speedtest_summary_var = tk.StringVar(value="")
         self._gpu_ok = None
         self._last_storage_usage = None
+        self._engine_load_started = None
+        self._engine_load_last_tick = 0.0
+        self._engine_load_estimates = {
+            "customvoice_0_6b": 18.0,
+            "customvoice_1_7b": 30.0,
+        }
         self.export_to_clipboard = False
         self.export_clipboard_path = None
         self.export_clipboard_sequence = None
@@ -399,11 +405,15 @@ class App:
         self.pause_button.configure(state="disabled")
         self.status.set("正在分析文字… 可点击停止取消。")
         voice, style, speed = self.preferences.voice, self.preferences.style, self.preferences.speed
+        markdown_enabled = getattr(self.preferences, "markdown_filter_enabled", False)
+        builtin_enabled = getattr(self.preferences, "builtin_symbols_enabled", False)
         filter_enabled = getattr(self.preferences, "symbol_filter_enabled", False)
         ignored_symbols = getattr(self.preferences, "ignored_symbols", "")
         def prepare():
             try:
-                filtered = filter_symbols(text, filter_enabled, ignored_symbols)
+                filtered = filter_symbols(text, filter_enabled, ignored_symbols,
+                                          markdown_enabled=markdown_enabled,
+                                          builtin_enabled=builtin_enabled)
                 parts = split_text(filtered, max_chars=1_000_000)
                 analysis = analyze_text(filtered, parts=parts)
                 sample = select_export_sample(filtered, parts, full_segments=True)
@@ -1215,8 +1225,24 @@ class App:
         self.playback_changed()
 
     def prepare_speech_text(self, text):
-        return filter_symbols(text, getattr(self.preferences, "symbol_filter_enabled", False),
-                              getattr(self.preferences, "ignored_symbols", ""))
+        return filter_symbols(
+            text,
+            getattr(self.preferences, "symbol_filter_enabled", False),
+            getattr(self.preferences, "ignored_symbols", ""),
+            markdown_enabled=getattr(self.preferences, "markdown_filter_enabled", False),
+            builtin_enabled=getattr(self.preferences, "builtin_symbols_enabled", False),
+        )
+
+    @staticmethod
+    def format_loading_status(elapsed: float, expected: float) -> str:
+        expected = max(8.0, expected)
+        if elapsed < expected * 0.92:
+            pct = min(92, max(0, int(elapsed / expected * 100)))
+            remain = max(1, math.ceil(expected - elapsed))
+            return f"正在准备本地声音，请稍候… {pct}%（预计剩余约 {remain} 秒）"
+        extra = elapsed - expected * 0.92
+        pct = min(99, 92 + int(7 * (1.0 - math.exp(-extra / max(10.0, expected * 0.5)))))
+        return f"正在准备本地声音，请稍候… {pct}%（即将完成，已等待 {int(elapsed)} 秒）"
 
     def save_symbol_filter(self):
         value = self.symbol_filter_box.get("1.0", "end-1c")
@@ -1225,12 +1251,31 @@ class App:
                 self.symbol_filter_switch.select()
             else:
                 self.symbol_filter_switch.deselect()
+            if hasattr(self, "markdown_filter_switch"):
+                if self.preferences.markdown_filter_enabled:
+                    self.markdown_filter_switch.select()
+                else:
+                    self.markdown_filter_switch.deselect()
+            if hasattr(self, "builtin_symbols_switch"):
+                if self.preferences.builtin_symbols_enabled:
+                    self.builtin_symbols_switch.select()
+                else:
+                    self.builtin_symbols_switch.deselect()
             self.show_error("屏蔽符号最多 500 个字符。")
             return
         self.preferences.ignored_symbols = value
+        if hasattr(self, "markdown_filter_switch"):
+            self.preferences.markdown_filter_enabled = bool(self.markdown_filter_switch.get())
+        if hasattr(self, "builtin_symbols_switch"):
+            self.preferences.builtin_symbols_enabled = bool(self.builtin_symbols_switch.get())
         self.preferences.symbol_filter_enabled = bool(self.symbol_filter_switch.get())
         self.persist()
         self.status.set("符号屏蔽设置已保存，下次朗读或导出生效。")
+
+    def reset_symbol_filter(self):
+        self.symbol_filter_box.delete("1.0", "end")
+        self.symbol_filter_box.insert("1.0", DEFAULT_IGNORED_SYMBOLS)
+        self.save_symbol_filter()
 
     def save_style(self):
         value = self.style_box.get("1.0", "end").strip()
@@ -1420,6 +1465,13 @@ class App:
                 elif kind == "status":
                     self.status.set(data)
                 elif kind == "ready":
+                    started = getattr(self, "_engine_load_started", None)
+                    if started is not None:
+                        elapsed = time.monotonic() - started
+                        mid = getattr(getattr(self, "preferences", None), "model_id", DEFAULT_MODEL_ID)
+                        if hasattr(self, "_engine_load_estimates") and elapsed >= 1.0:
+                            self._engine_load_estimates[mid] = elapsed
+                        self._engine_load_started = None
                     output = getattr(self.reader, "output", None)
                     self.status.set("已就绪，随时可以开始朗读。" if output is None or output.available else
                                     "声音已就绪，正在连接播放设备；MP3 导出可用。")
@@ -1427,11 +1479,16 @@ class App:
                     if hasattr(self, "preferences"):
                         self.refresh_resource_status()
                 elif kind == "model_disabled":
+                    self._engine_load_started = None
                     self.status.set("语音模型已关闭，可在设置中开启。")
                     if hasattr(self, "preferences"):
                         self.refresh_resource_status()
                 elif kind == "engine_loading":
-                    self.status.set("正在准备本地声音，请稍候…")
+                    self._engine_load_started = time.monotonic()
+                    self._engine_load_last_tick = 0.0
+                    mid = getattr(getattr(self, "preferences", None), "model_id", DEFAULT_MODEL_ID)
+                    expected = getattr(self, "_engine_load_estimates", {}).get(mid, 30.0)
+                    self.status.set(self.format_loading_status(0.0, expected))
                     if hasattr(self, "preferences"):
                         self.refresh_resource_status()
                 elif kind == "audio_unavailable":
@@ -1441,6 +1498,7 @@ class App:
                         self.set_read_status("播放设备已连接，可继续朗读。")
                         self.dot.configure(text_color=SUCCESS_COLOR)
                 elif kind == "issue":
+                    self._engine_load_started = None
                     self.report_issue(data)
                     if hasattr(self, "preferences"):
                         self.refresh_resource_status()
@@ -1678,6 +1736,14 @@ class App:
                     logging.warning(data)
         except queue.Empty:
             pass
+        started = getattr(self, "_engine_load_started", None)
+        if started is not None and not self.closed:
+            now = time.monotonic()
+            if now - getattr(self, "_engine_load_last_tick", 0.0) >= 0.5:
+                self._engine_load_last_tick = now
+                mid = getattr(getattr(self, "preferences", None), "model_id", DEFAULT_MODEL_ID)
+                expected = getattr(self, "_engine_load_estimates", {}).get(mid, 30.0)
+                self.status.set(self.format_loading_status(now - started, expected))
         if not self.closed:
             self.root.after(60, self.poll)
 

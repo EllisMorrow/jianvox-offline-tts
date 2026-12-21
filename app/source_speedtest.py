@@ -253,7 +253,7 @@ def sample_url_speed(
 
     sample_bytes = max(1, int(sample_bytes))
     headers = {
-        "User-Agent": "JianVox-SpeedTest/1.1.1",
+        "User-Agent": "JianVox-SpeedTest/1.2.0",
         "Range": f"bytes=0-{sample_bytes - 1}",
         "Accept-Encoding": "identity",
     }

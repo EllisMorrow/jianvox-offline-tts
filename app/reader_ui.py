@@ -13,6 +13,7 @@ from ui_tooltip import Tooltip
 from ui_artwork import icon
 from ui_themes import ThemeColor, get_palette, PALETTES, PALETTE_LABELS, PALETTE_CHOICES
 from model_registry import list_models
+from symbol_filter import BUILTIN_COMMON_SYMBOLS, BUILTIN_COMMON_SYMBOLS_LIST
 import resource_manager
 
 BG, PANEL, INK, MUTED, ACCENT, HOVER, BORDER, SIDEBAR, SELECTED, FIELD, CONTROL, \
@@ -753,13 +754,44 @@ class ReaderUI:
     def build_settings(self, parent):
         app = self.app
         parent.grid_rowconfigure(0, weight=1)
-        panel = self.themed(ctk.CTkScrollableFrame, parent, fg_color="transparent", corner_radius=0,
-                                      scrollbar_button_color=SCROLLBAR, scrollbar_button_hover_color=SCROLLBAR_HOVER)
-        panel.grid(row=0, column=0, sticky="nsew")
-        panel.grid_columnconfigure(0, weight=1)
-        self.settings_panel = panel
-        appearance = self.card(panel)
-        appearance.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        parent.grid_columnconfigure(0, weight=1)
+        tabs = self.themed(
+            ctk.CTkTabview, parent,
+            fg_color="transparent",
+            segmented_button_fg_color=CONTROL,
+            segmented_button_selected_color=SELECTED,
+            segmented_button_selected_hover_color=CONTROL_HOVER,
+            segmented_button_unselected_color=CONTROL,
+            segmented_button_unselected_hover_color=QUIET_HOVER,
+            text_color=INK,
+            text_color_disabled=DISABLED,
+            corner_radius=12,
+            border_width=0,
+        )
+        tabs.grid(row=0, column=0, sticky="nsew")
+        tabs._segmented_button.configure(font=self.font(12, True), height=34, corner_radius=10)
+        self.settings_tabs = tabs
+        tab_names = ("外观主题", "朗读语气", "符号屏蔽", "保存与启动", "隐私与文件", "恢复与诊断")
+        for name in tab_names:
+            t = tabs.add(name)
+            t.grid_rowconfigure(0, weight=1)
+            t.grid_columnconfigure(0, weight=1)
+
+        def tab_container(name, scrollable=False):
+            host = tabs.tab(name)
+            if scrollable:
+                box = self.themed(ctk.CTkScrollableFrame, host, fg_color="transparent", corner_radius=0,
+                                  scrollbar_button_color=SCROLLBAR, scrollbar_button_hover_color=SCROLLBAR_HOVER)
+            else:
+                box = self.themed(ctk.CTkFrame, host, fg_color="transparent", corner_radius=0)
+            box.grid(row=0, column=0, sticky="nsew", pady=(8, 0))
+            box.grid_columnconfigure(0, weight=1)
+            return box
+
+        appearance_host = tab_container("外观主题", scrollable=True)
+        self.settings_panel = appearance_host
+        appearance = self.card(appearance_host)
+        appearance.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         appearance.grid_columnconfigure(0, weight=1)
         self.label(appearance, "外观主题 · 14 套经典阅读配色", 14, True).grid(row=0, column=0, sticky="w", padx=18, pady=(15, 3))
         self.label(appearance, "按色相环排序，每套均含独立白天与黑夜模式，实时切换不打断朗读。", 11, color=MUTED).grid(
@@ -806,37 +838,67 @@ class ReaderUI:
             for w in (item, canvas, name_lbl, mark_lbl):
                 w.bind("<Button-1>", lambda _e, k=key: app.select_palette_key(k))
             self.palette_cards[key] = (item, canvas, name_lbl, mark_lbl)
-        style = self.card(panel)
-        style.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+
+        style_host = tab_container("朗读语气")
+        style = self.card(style_host)
+        style.grid(row=0, column=0, sticky="ew")
         self.label(style, "朗读语气", 14, True).pack(anchor="w", padx=18, pady=(16, 5))
         app.style_hint_label = self.label(style, "描述节奏与情绪，保存后在下次朗读生效。", 11, color=MUTED, wraplength=520, justify="left")
         app.style_hint_label.pack(anchor="w", padx=18, pady=(0, 10))
-        app.style_box = self.themed(ctk.CTkTextbox, style, height=78, fg_color=FIELD, text_color=INK, border_width=1,
+        app.style_box = self.themed(ctk.CTkTextbox, style, height=110, fg_color=FIELD, text_color=INK, border_width=1,
                                       border_color=BORDER, font=self.font(), wrap="word", corner_radius=12,
                                       scrollbar_button_color=SCROLLBAR, scrollbar_button_hover_color=SCROLLBAR_HOVER)
         app.style_box.pack(fill="x", padx=18)
         app.style_box.insert("1.0", app.preferences.style)
         app.style_save_btn = self.button(style, "保存语气", app.save_style, width=104, height=34)
-        app.style_save_btn.pack(anchor="w", padx=18, pady=13)
-        symbols = self.card(panel)
-        symbols.grid(row=2, column=0, sticky="ew", pady=(0, 14))
-        self.label(symbols, "符号屏蔽", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
-        app.symbol_filter_switch = self.themed(ctk.CTkSwitch, symbols, text="忽略指定符号",
+        app.style_save_btn.pack(anchor="w", padx=18, pady=14)
+
+        symbols_host = tab_container("符号屏蔽", scrollable=True)
+        symbols = self.card(symbols_host)
+        symbols.grid(row=0, column=0, sticky="ew")
+        self.label(symbols, "符号屏蔽", 14, True).pack(anchor="w", padx=18, pady=(16, 12))
+        app.markdown_filter_switch = self.themed(ctk.CTkSwitch, symbols, text="自动净化 Markdown 语法",
             command=app.save_symbol_filter, fg_color=TRACK, progress_color=PRIMARY_FILL,
             text_color=INK, font=self.font())
-        app.symbol_filter_switch.pack(anchor="w", padx=18, pady=(0, 10))
+        app.markdown_filter_switch.pack(anchor="w", padx=18, pady=(0, 4))
+        if app.preferences.markdown_filter_enabled:
+            app.markdown_filter_switch.select()
+        self.label(symbols, "自动屏蔽标题、粗体、链接网址、图片地址、代码块标记、表格分隔行、引用、HTML 标签等常见 Markdown 语法不朗读；原文保持不变。",
+                   11, color=MUTED, justify="left", wraplength=520).pack(anchor="w", padx=18, pady=(0, 14))
+        app.builtin_symbols_switch = self.themed(ctk.CTkSwitch, symbols, text="内置常用符号",
+            command=app.save_symbol_filter, fg_color=TRACK, progress_color=PRIMARY_FILL,
+            text_color=INK, font=self.font())
+        app.builtin_symbols_switch.pack(anchor="w", padx=18, pady=(0, 4))
+        if app.preferences.builtin_symbols_enabled:
+            app.builtin_symbols_switch.select()
+        self.builtin_symbols_tooltip = Tooltip(
+            app.builtin_symbols_switch,
+            f"已内置 {len(BUILTIN_COMMON_SYMBOLS_LIST)} 个常用不读出符号：\n{BUILTIN_COMMON_SYMBOLS}\n（关闭此开关后将正常保留这些符号）",
+            delay=250,
+        )
+        self.label(symbols, f"自动屏蔽 {len(BUILTIN_COMMON_SYMBOLS_LIST)} 个常用箭头、项目圆点、勾选框、星标、制表线等符号。鼠标悬浮在上方开关上可查看全部内置符号。",
+                   11, color=MUTED, justify="left", wraplength=520).pack(anchor="w", padx=18, pady=(0, 14))
+        app.symbol_filter_switch = self.themed(ctk.CTkSwitch, symbols, text="屏蔽自定义符号",
+            command=app.save_symbol_filter, fg_color=TRACK, progress_color=PRIMARY_FILL,
+            text_color=INK, font=self.font())
+        app.symbol_filter_switch.pack(anchor="w", padx=18, pady=(0, 4))
         if app.preferences.symbol_filter_enabled:
             app.symbol_filter_switch.select()
-        self.label(symbols, "每个非空白字符单独屏蔽，无需逗号分隔。例如：*#_~\n空格和换行仅用于分隔；请勿填写说明文字。原文保持不变。",
+        self.label(symbols, "使用顿号「、」或换行分隔；可填写单个符号或完整写法（例如：注：、[TODO]、AI 生成）。",
                    11, color=MUTED, justify="left", wraplength=520).pack(anchor="w", padx=18, pady=(0, 10))
-        app.symbol_filter_box = self.themed(ctk.CTkTextbox, symbols, height=68,
+        app.symbol_filter_box = self.themed(ctk.CTkTextbox, symbols, height=96,
             fg_color=FIELD, text_color=INK, border_width=1, border_color=BORDER,
             font=self.font(), wrap="word", corner_radius=12)
         app.symbol_filter_box.pack(fill="x", padx=18)
         app.symbol_filter_box.insert("1.0", app.preferences.ignored_symbols)
-        self.button(symbols, "保存屏蔽符号", app.save_symbol_filter, width=130, height=34).pack(anchor="w", padx=18, pady=13)
-        general = self.card(panel)
-        general.grid(row=3, column=0, sticky="ew", pady=(0, 14))
+        sym_actions = self.themed(ctk.CTkFrame, symbols, fg_color="transparent")
+        sym_actions.pack(anchor="w", padx=18, pady=13)
+        self.button(sym_actions, "保存屏蔽符号", app.save_symbol_filter, width=130, height=34).pack(side="left")
+        self.button(sym_actions, "清空自定义", app.reset_symbol_filter, role="quiet", width=96, height=34).pack(side="left", padx=(8, 0))
+
+        general_host = tab_container("保存与启动")
+        general = self.card(general_host)
+        general.grid(row=0, column=0, sticky="ew")
         self.label(general, "保存与启动", 14, True).pack(anchor="w", padx=18, pady=(16, 12))
         self.label(general, "MP3 默认保存目录", 12).pack(anchor="w", padx=18, pady=(0, 6))
         row = self.themed(ctk.CTkFrame, general, fg_color="transparent")
@@ -857,14 +919,18 @@ class ReaderUI:
         app.close_to_tray_switch.pack(anchor="w", padx=18, pady=(0, 7))
         self.label(general, "开启后在后台继续运行；关闭此项后，点击 × 将退出程序、停止任务并清空窗口文字。",
                    11, color=MUTED, justify="left", wraplength=520).pack(anchor="w", padx=18, pady=(0, 17))
-        privacy = self.card(panel)
-        privacy.grid(row=4, column=0, sticky="ew", pady=(0, 5))
+
+        privacy_host = tab_container("隐私与文件")
+        privacy = self.card(privacy_host)
+        privacy.grid(row=0, column=0, sticky="ew")
         self.label(privacy, "隐私与设置文件", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
         self.label(privacy, "正文仅在内存中保留，手动清空或退出时删除。\n不保存正文、朗读历史或使用统计到磁盘。\nWindows 剪贴板历史及其他软件记录不在清理范围内。",
                    11, color=MUTED, justify="left", wraplength=520).pack(anchor="w", padx=18, pady=(0, 12))
         self.button(privacy, "打开设置文件夹", app.open_settings_folder, width=150, height=34).pack(anchor="w", padx=18, pady=(0, 16))
-        recovery = self.card(panel)
-        recovery.grid(row=5, column=0, sticky="ew", pady=(10, 5))
+
+        recovery_host = tab_container("恢复与诊断")
+        recovery = self.card(recovery_host)
+        recovery.grid(row=0, column=0, sticky="ew")
         self.label(recovery, "恢复与诊断", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
         app.model_switch = self.themed(ctk.CTkSwitch, recovery, text="启用语音模型",
             command=app.change_model_enabled, fg_color=TRACK, progress_color=PRIMARY_FILL,
@@ -885,8 +951,8 @@ class ReaderUI:
         app.diagnostic_button = self.button(actions, "复制诊断摘要", app.copy_diagnostics, width=125, height=34)
         app.diagnostic_button.pack(side="left", padx=(10, 0))
 
-        about = self.card(panel)
-        about.grid(row=6, column=0, sticky="ew", pady=(10, 5))
+        about = self.card(recovery_host)
+        about.grid(row=1, column=0, sticky="ew", pady=(12, 0))
         self.label(about, f"关于 · 聆笺 JianVox v{VERSION}", 14, True).pack(anchor="w", padx=18, pady=(16, 8))
         self.label(about, "Windows 离线朗读助手，支持快捷键选字朗读和 MP3 导出。",
                    11, color=MUTED, wraplength=520, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
