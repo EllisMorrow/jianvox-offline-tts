@@ -24,7 +24,7 @@ class SymbolFilterTests(unittest.TestCase):
         self.assertTrue(Preferences().markdown_filter_enabled)
         self.assertTrue(Preferences().builtin_symbols_enabled)
         self.assertTrue(Preferences().symbol_filter_enabled)
-        self.assertEqual(VERSION, "1.2.0")
+        self.assertEqual(VERSION, "1.2.1")
         self.assertEqual(filter_symbols('# **重点** ==高亮== ~~删除~~ `代码` > 引用 | 表格',
                                         False, '', markdown_enabled=True),
                          '重点 高亮 删除 代码 引用 表格')

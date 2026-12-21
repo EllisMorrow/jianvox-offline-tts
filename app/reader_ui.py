@@ -385,8 +385,10 @@ class ReaderUI:
         self.label(tools, "朗读文字", 14, bold=True).pack(side="left")
         app.clear_button = self.button(tools, "清空", app.clear_text, role="quiet", width=50, height=28)
         app.clear_button.pack(side="right")
-        app.counter = self.label(tools, "0 字", 11, color=MUTED, fg_color=CONTROL, corner_radius=9, width=60, height=26)
+        app.counter = self.label(tools, "0 字", 11, color=MUTED, fg_color=CONTROL, corner_radius=9, height=26, padx=8)
+        app.counter.configure(anchor="center")
         app.counter.pack(side="right", padx=(8, 6))
+        self.counter_tooltip = Tooltip(app.counter, "字词统计：0", delay=200)
         app.text = self.themed(ctk.CTkTextbox, editor, fg_color=PANEL, text_color=INK, corner_radius=0, border_width=0,
                                  wrap="word", undo=True, font=self.font(16), spacing1=3, spacing3=5,
                                  scrollbar_button_color=SCROLLBAR, scrollbar_button_hover_color=SCROLLBAR_HOVER)

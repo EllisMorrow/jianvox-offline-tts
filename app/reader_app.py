@@ -29,6 +29,7 @@ from win_native import (Native, CopyCancelled, CopyUnavailable, clipboard_text, 
                         clear_clipboard_if_unchanged, copy_file_to_clipboard, clipboard_files, U)
 
 from symbol_filter import filter_symbols, DEFAULT_IGNORED_SYMBOLS
+from text_stats import count_text_stats, format_text_stats_tooltip
 from version import APP_NAME, VERSION
 
 THEME_CHOICES = {"白天": "light", "夜晚": "dark", "跟随系统": "system"}
@@ -55,6 +56,8 @@ class App:
         ctk.set_appearance_mode(self.preferences.theme)
         self.root = ctk.CTk(fg_color=get_palette(self.preferences.color_theme)["BG"])
         self.background_start = start_hidden
+        self._hidden_to_tray = False
+        self._show_timer = None
         if start_hidden:
             self.root.withdraw()
         ico = asset_path("app.ico")
@@ -171,7 +174,7 @@ class App:
             self.reader.audio.set_volume(self.preferences.volume)
         self.root.after(60, self.poll)
         if not start_hidden:
-            self.root.after(100, self.show)
+            self._show_timer = self.root.after(100, self.show)
         self.root.mainloop()
 
     def check_updates(self):
@@ -200,7 +203,12 @@ class App:
         self.volume_text.set(f"{self.volume.get():.0%}")
 
     def update_counter(self):
-        self.counter.configure(text=f"{len(self.text.get('1.0', 'end').strip())} 字")
+        stats = count_text_stats(self.text.get("1.0", "end-1c"))
+        self.counter.configure(text=f"{stats.total_words} 字")
+        ui = getattr(self, "ui", None)
+        tooltip = getattr(ui, "counter_tooltip", None)
+        if tooltip is not None:
+            tooltip.text = format_text_stats_tooltip(stats)
 
     def clear_text(self):
         self.text.delete("1.0", "end")
@@ -1394,13 +1402,29 @@ class App:
         self.dot.configure(text_color=ERROR_COLOR)
 
     def show(self):
+        timer = getattr(self, "_show_timer", None)
+        if timer is not None:
+            try:
+                self.root.after_cancel(timer)
+            except Exception:
+                pass
+            self._show_timer = None
         self.background_start = False
+        self._hidden_to_tray = False
         self.root.deiconify()
         self.root.lift()
         U.SetForegroundWindow(self.root.winfo_id())
 
     def hide(self):
+        timer = getattr(self, "_show_timer", None)
+        if timer is not None:
+            try:
+                self.root.after_cancel(timer)
+            except Exception:
+                pass
+            self._show_timer = None
         if self.tray_ok and self.native:
+            self._hidden_to_tray = True
             self.root.withdraw()
         else:
             self.root.iconify()
@@ -1461,7 +1485,11 @@ class App:
                         self.show_error(data["error"])
                 elif kind == "tray_error":
                     self.tray_ok = False
-                    self.show()
+                    # Do not steal focus / pop up over active reading if the user already hid the window.
+                    if not (self.reader and getattr(self.reader.audio, "active", False)):
+                        self.show()
+                    else:
+                        self.status.set("系统托盘暂不可用，可通过任务栏切换窗口。")
                 elif kind == "status":
                     self.status.set(data)
                 elif kind == "ready":
